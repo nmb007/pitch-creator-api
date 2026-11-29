@@ -248,19 +248,18 @@ def selected_study_ids(body: dict[str, Any]) -> list[UUID]:
 
 
 def disable_generate_button(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Replace the Generate pitch actions block with non-interactive plain text."""
     updated = json.loads(json.dumps(blocks))
-    for block in updated:
+    for index, block in enumerate(updated):
         if block.get("type") != "actions":
             continue
-        for element in block.get("elements") or []:
-            if element.get("action_id") == ACTION_GENERATE:
-                element["text"] = {
-                    "type": "plain_text",
-                    "text": "Pitch generated",
-                    "emoji": True,
-                }
-                element.pop("style", None)
-                element["action_id"] = "pitch_generate_done"
+        elements = block.get("elements") or []
+        if not any(el.get("action_id") == ACTION_GENERATE for el in elements):
+            continue
+        updated[index] = {
+            "type": "section",
+            "text": {"type": "mrkdwn", "text": "_Pitch generated_"},
+        }
     return updated
 
 

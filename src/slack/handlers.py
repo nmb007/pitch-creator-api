@@ -76,10 +76,6 @@ def register_handlers(app) -> None:  # noqa: ANN001
         await ack()
         asyncio.create_task(_run_generate(body=body, client=client))
 
-    @app.action("pitch_generate_done")
-    async def on_generate_done(ack, body):  # noqa: ANN001
-        await ack()
-
 
 async def _handle_message_event(
     *,
