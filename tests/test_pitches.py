@@ -64,3 +64,29 @@ async def test_list_pitches_for_current_user(client) -> None:  # noqa: ANN001
     assert len(rows) == 2
     assert {row["title"] for row in rows} == {"My first pitch chat", "My second pitch chat"}
     assert rows[0]["updated_at"] >= rows[1]["updated_at"]
+    assert all(row["has_page"] is False for row in rows)
+
+
+async def test_list_pitches_includes_has_page(client) -> None:  # noqa: ANN001
+    from src.pitches.generate import append_page_revision
+
+    token = await _token(client, username="list-has-page@example.com")
+    me = await client.get("/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.status_code == 200
+    user_id = UUID(me.json()["id"])
+
+    without_page = pitch_service.create_from_message(user_id=user_id, message="Chat without page")
+    with_page = pitch_service.create_from_message(user_id=user_id, message="Chat with page")
+    append_page_revision(
+        pitch_id=with_page.id,
+        user_id=user_id,
+        title="Ready pitch",
+        body="Body",
+        source="generate",
+    )
+
+    response = await client.get("/v1/pitches", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 200
+    by_id = {row["id"]: row for row in response.json()}
+    assert by_id[str(without_page.id)]["has_page"] is False
+    assert by_id[str(with_page.id)]["has_page"] is True

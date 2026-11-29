@@ -11,6 +11,7 @@ from uuid import UUID
 
 from langchain_core.messages import HumanMessage
 from langgraph.types import Command
+from sqlalchemy import func
 from sqlmodel import select
 
 from src import runtime
@@ -259,16 +260,24 @@ def get_pitch(pitch_id: UUID, user_id: UUID) -> Pitch:
         return pitch
 
 
-def list_pitches(user_id: UUID) -> list[Pitch]:
+def list_pitches(user_id: UUID) -> list[tuple[Pitch, bool]]:
+    """List the user's pitches with has_page from a LEFT JOIN + aggregate."""
     with get_sync_session() as session:
-        pitches = list(
+        rows = list(
             session.exec(
-                select(Pitch).where(Pitch.created_by == user_id).order_by(Pitch.updated_at.desc())
+                select(Pitch, (func.count(PitchPage.id) > 0).label("has_page"))
+                .join(PitchRevision, PitchRevision.pitch_id == Pitch.id, isouter=True)
+                .join(PitchPage, PitchPage.revision_id == PitchRevision.id, isouter=True)
+                .where(Pitch.created_by == user_id)
+                .group_by(Pitch.id)
+                .order_by(Pitch.updated_at.desc())
             ).all()
         )
-        for pitch in pitches:
+        result: list[tuple[Pitch, bool]] = []
+        for pitch, page_exists in rows:
             session.expunge(pitch)
-        return pitches
+            result.append((pitch, bool(page_exists)))
+        return result
 
 
 def has_matches(pitch_id: UUID) -> bool:
