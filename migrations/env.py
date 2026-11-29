@@ -8,10 +8,8 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 from sqlmodel import SQLModel
-
-from src.config import settings
-
 from src.auth.models import User  # noqa: F401
+from src.config import settings
 from src.decks.models import (  # noqa: F401
     BrandAsset,
     DeckImport,
@@ -28,6 +26,7 @@ from src.pitches.models import (  # noqa: F401
     PitchPage,
     PitchRevision,
 )
+from src.slack.models import SlackThread  # noqa: F401
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)

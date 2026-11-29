@@ -1,1 +1,5 @@
-"""Slack events land here in Week 2. Week 1 does not mount a Slack route."""
+"""Slack Bolt entry: events, OAuth install, and pitch thread replies."""
+
+from src.slack.router import router
+
+__all__ = ["router"]

@@ -15,6 +15,7 @@ from src.embeddings import embed_texts
 from src.pitches.graph import compile_graph
 from src.pitches.router import router as pitches_router
 from src.rerank import rerank_texts
+from src.slack.router import router as slack_router
 
 configure_tracing()
 
@@ -34,6 +35,9 @@ def warm_local_models() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from src.slack.oauth import load_persisted_slack_secrets
+
+    load_persisted_slack_secrets()
     if settings.ENVIRONMENT == "test" or not settings.DATABASE_URL.startswith("postgresql"):
         runtime.graph = None
         yield
@@ -67,6 +71,7 @@ api_v1.include_router(auth_router)
 api_v1.include_router(decks_router)
 api_v1.include_router(pitches_router)
 app.include_router(api_v1)
+app.include_router(slack_router)
 
 
 @app.get("/health", summary="Health check")

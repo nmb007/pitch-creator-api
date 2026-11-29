@@ -27,6 +27,20 @@ class Settings(BaseSettings):
     SEED_USER_EMAIL: str
     SEED_USER_PASSWORD: str
     SEED_USER_NAME: str
+    # Optional second seed user for Slack email matching (personal workspace).
+    SEED_SLACK_USER_EMAIL: str = ""
+    SEED_SLACK_USER_PASSWORD: str = ""
+    SEED_SLACK_USER_NAME: str = ""
+    # Slack Bolt. Empty token or signing secret leaves the Slack route unmounted.
+    SLACK_BOT_TOKEN: str = ""
+    SLACK_SIGNING_SECRET: str = ""
+    # Comma-separated Slack channel ids the bot may answer in.
+    SLACK_ALLOWED_CHANNEL_IDS: str = ""
+    # OAuth install (one-time). Client id/secret come from apps.manifest.create.
+    SLACK_CLIENT_ID: str = ""
+    SLACK_CLIENT_SECRET: str = ""
+    # Must match the redirect_uri used in the Allow link (tunnel HTTPS + /slack/oauth/callback).
+    SLACK_REDIRECT_URI: str = ""
     # Comma-separated browser origins. Empty means no cross-origin browser calls.
     CORS_ALLOW_ORIGINS: str
     # Origin used in assistant messages that link to the generated pitch view.
@@ -69,6 +83,23 @@ settings = Settings()
 
 def cors_allow_origins() -> list[str]:
     return [origin.strip() for origin in settings.CORS_ALLOW_ORIGINS.split(",") if origin.strip()]
+
+
+def slack_allowed_channel_ids() -> set[str]:
+    return {
+        channel.strip()
+        for channel in settings.SLACK_ALLOWED_CHANNEL_IDS.split(",")
+        if channel.strip()
+    }
+
+
+def slack_signing_ready() -> bool:
+    """Signing secret alone is enough for URL verification before install."""
+    return bool(settings.SLACK_SIGNING_SECRET.strip())
+
+
+def slack_configured() -> bool:
+    return bool(settings.SLACK_BOT_TOKEN.strip() and settings.SLACK_SIGNING_SECRET.strip())
 
 
 def checkpoint_conninfo() -> str:
