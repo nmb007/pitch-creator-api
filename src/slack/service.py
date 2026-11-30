@@ -25,8 +25,8 @@ logger = logging.getLogger(__name__)
 ACTION_INCLUDE = "pitch_include"
 ACTION_GENERATE = "pitch_generate"
 ACCOUNT_REQUIRED = (
-    "An Arbisoft Pitch Creator account is required. "
-    "Ask your admin to add a user whose email matches your Slack email."
+    "A Pitch Creator account is required. "
+    "Ask your admin to create one with the same email as your Slack account."
 )
 USE_CHECKBOXES = "Select the studies with the Include checkboxes, then press Generate pitch."
 STILL_WORKING = "Still working on the previous reply. Try again in a moment."
