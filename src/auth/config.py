@@ -8,7 +8,7 @@ class AuthConfig(BaseSettings):
 
     JWT_SECRET: str = "change-me-in-production"
     JWT_ALG: str = "HS256"
-    JWT_EXP_MINUTES: int = 60
+    JWT_EXP_MINUTES: int = 120
 
 
 auth_settings = AuthConfig()
