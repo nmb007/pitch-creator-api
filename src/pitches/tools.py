@@ -21,9 +21,10 @@ from src.pitches.models import PitchMatch
 from src.pitches.retrieval import (
     cap_chunks_per_study,
     chunk_part_name,
-    escape_like,
     group_studies_by_best_chunk,
     keyword_or_tsquery_sql,
+    phrase_match_sql,
+    query_phrases,
     rrf_merge,
 )
 from src.rerank import rerank_texts
@@ -61,11 +62,14 @@ _CHUNK_SELECT = """
 """
 
 
-_SEARCH_QUERY_RULES = """
-search_query (required): 2 to 8 words. Only domain, technology, industry, product, or
-region the user actually said. Copy those words. Do not add synonyms. Do not add pitch
-language. Drop filler such as preparing, pitch, company, seeking, solutions, case study,
-case studies, references, for a pitch. If the user already named a short topic, copy it.
+SEARCH_QUERY_RULES = """
+search_query (required): 2 to 12 words. Use concrete nouns a case study would actually
+contain: industry, product, and platform the user named. Copy those words. Do not add
+synonyms. Do not add pitch language. Drop filler such as preparing, pitch, company,
+seeking, solutions, case study, case studies, references, for a pitch.
+Drop degree words (faster, stronger, best), scale boasts (millions of users), and
+unnamed geography ("many countries" is not a region; "MENA" is).
+If the user already named a short topic, copy it.
 Never put the full sentence or a full RFP into search_query.
 Examples:
 - "We are preparing a pitch for a company with fintech/digital payments"
@@ -74,17 +78,21 @@ Examples:
   → search_query: "React Native payments MENA"
 - "Find case studies on fintech or digital payments"
   → search_query: "fintech digital payments"
+- "Travel company that needs a faster mobile app for flight and hotel search,
+  cross-platform, preferably React Native, stronger search performance, secure
+  mobile experience, users in many countries."
+  → search_query: "travel mobile app React Native flight hotel"
 """
 
 _BROWSE_DESCRIPTION = f"""Find Arbisoft case studies matching a topic or capability (not a full prospect pitch).
 
-{_SEARCH_QUERY_RULES.strip()}
+{SEARCH_QUERY_RULES.strip()}
 
 Results include winning passage chunks. Base every claim on those chunks."""
 
 _RECOMMEND_DESCRIPTION = f"""Recommend the best case studies for a prospect brief or RFP-style pitch request.
 
-{_SEARCH_QUERY_RULES.strip()}
+{SEARCH_QUERY_RULES.strip()}
 
 brief (required): the user's message unchanged, including any real constraints.
 Do not shorten brief. Do not use brief as the search string. Retrieval uses
@@ -146,15 +154,15 @@ def _retrieve(query: str) -> list[dict[str, Any]]:
             {"embedding": literal, "limit": settings.RETRIEVAL_VECTOR_K},
         ).all()
         or_tsquery = keyword_or_tsquery_sql()
+        # Boost each word pair. Do not ILIKE the whole query: a longer
+        # search_query never appears as one contiguous phrase.
+        phrase_sql, phrase_params = phrase_match_sql(query_phrases(query))
         keyword_rows = session.execute(
             text(
                 f"""
                 SELECT {_CHUNK_SELECT},
                        ts_rank_cd(sc.text_search, {or_tsquery}) AS rank,
-                       CASE
-                         WHEN sc.text ILIKE '%' || :phrase || '%' ESCAPE '\\' THEN 1
-                         ELSE 0
-                       END AS phrase_hit
+                       ({phrase_sql}) AS phrase_hit
                 FROM study_chunks AS sc
                 JOIN study_versions AS sv
                   ON sv.id = sc.study_version_id AND sv.is_current
@@ -166,8 +174,8 @@ def _retrieve(query: str) -> list[dict[str, Any]]:
             ),
             {
                 "q": query,
-                "phrase": escape_like(query),
                 "limit": settings.RETRIEVAL_KEYWORD_K,
+                **phrase_params,
             },
         ).all()
 

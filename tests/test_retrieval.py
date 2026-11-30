@@ -8,6 +8,8 @@ from src.pitches.retrieval import (
     escape_like,
     group_studies_by_best_chunk,
     keyword_or_tsquery_sql,
+    phrase_match_sql,
+    query_phrases,
     rrf_merge,
 )
 
@@ -102,6 +104,34 @@ def test_chunk_part_name_matches_field_or_body() -> None:
 
 def test_escape_like() -> None:
     assert escape_like("100%_done") == "100\\%\\_done"
+
+
+def test_query_phrases_are_word_pairs_not_the_full_string() -> None:
+    assert query_phrases("travel") == []
+    assert query_phrases("React Native") == ["React Native"]
+    full = "travel mobile app React Native flight hotel"
+    phrases = query_phrases(full)
+    assert phrases == [
+        "travel mobile",
+        "mobile app",
+        "app React",
+        "React Native",
+        "Native flight",
+        "flight hotel",
+    ]
+    assert full not in phrases
+    assert query_phrases("fintech/digital payments") == ["fintech digital", "digital payments"]
+
+
+def test_phrase_match_sql_binds_each_phrase() -> None:
+    sql, params = phrase_match_sql(["React Native", "100%_off"])
+    assert ":phrase_0" in sql
+    assert ":phrase_1" in sql
+    assert "ILIKE" in sql
+    assert params == {"phrase_0": "React Native", "phrase_1": "100\\%\\_off"}
+    empty_sql, empty_params = phrase_match_sql([])
+    assert empty_sql == "0"
+    assert empty_params == {}
 
 
 def test_keyword_or_tsquery_uses_or() -> None:

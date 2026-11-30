@@ -27,28 +27,23 @@ from src.pitches.models import Pitch, PitchMessage
 from src.pitches.policy import decide_gate
 from src.pitches.revise_tools import revise_tool_list
 from src.pitches.service import has_page
-from src.pitches.tools import awaiting_selection, current_pitch_id, pitch_tools
+from src.pitches.tools import (
+    SEARCH_QUERY_RULES,
+    awaiting_selection,
+    current_pitch_id,
+    pitch_tools,
+)
 
 logger = logging.getLogger(__name__)
 
-AGENT_SYSTEM = """You are Arbisoft's case-study and pitch assistant.
+AGENT_SYSTEM = f"""You are Arbisoft's case-study and pitch assistant.
 You help users find relevant case studies and recommend studies for a prospect pitch.
 Use browse_studies for topic/capability searches.
 Use recommend_pitch_studies when the user describes a prospect, RFP, or asks for a pitch shortlist.
 Follow each tool's argument guidance when calling tools.
 
-Both browse_studies and recommend_pitch_studies require search_query: 2 to 8 words with only
-the domain, technology, industry, product, or region the user said. Copy those words. Do not
-add synonyms or pitch language. Drop filler such as preparing, pitch, company, seeking,
-solutions, case study, case studies, references, for a pitch. Never put the full sentence
-or a full RFP into search_query.
-Examples:
-- "We are preparing a pitch for a company with fintech/digital payments"
-  → search_query: "fintech digital payments"
-- "RFP for a React Native payments app in MENA"
-  → search_query: "React Native payments MENA"
-- "Find case studies on fintech or digital payments"
-  → search_query: "fintech digital payments"
+Both browse_studies and recommend_pitch_studies require search_query.
+{SEARCH_QUERY_RULES.strip()}
 For recommend_pitch_studies, also pass brief as the user's message unchanged. Retrieval uses
 search_query only; brief is for explaining why each study fits.
 

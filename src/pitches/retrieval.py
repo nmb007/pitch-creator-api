@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from src.decks.drafts import FIELD_NAMES
+
+# Keep product names such as Node.js, C#, and cross-platform as one word.
+_QUERY_WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+#_-]*")
 
 
 def rrf_merge(*ranked_id_lists: list[str], k: int = 60) -> list[str]:
@@ -95,6 +99,34 @@ def keyword_or_tsquery_sql(param: str = "q") -> str:
     return (
         f"replace(plainto_tsquery('english', :{param})::text, ' & ', ' | ')::tsquery"
     )
+
+
+def query_phrases(query: str) -> list[str]:
+    """Consecutive word pairs from a search query.
+
+    A two-word query is one phrase. A longer query is never matched as one
+    string, so "travel mobile app React Native flight hotel" can still boost
+    "React Native" and "mobile app".
+    """
+    words = _QUERY_WORD.findall(query)
+    if len(words) < 2:
+        return []
+    return [f"{words[index]} {words[index + 1]}" for index in range(len(words) - 1)]
+
+
+def phrase_match_sql(phrases: list[str]) -> tuple[str, dict[str, str]]:
+    """Sum ILIKE hits for each phrase. An empty list scores 0."""
+    if not phrases:
+        return "0", {}
+    parts: list[str] = []
+    params: dict[str, str] = {}
+    for index, phrase in enumerate(phrases):
+        key = f"phrase_{index}"
+        parts.append(
+            f"(CASE WHEN sc.text ILIKE '%' || :{key} || '%' ESCAPE '\\' THEN 1 ELSE 0 END)"
+        )
+        params[key] = escape_like(phrase)
+    return " + ".join(parts), params
 
 
 def escape_like(value: str) -> str:
