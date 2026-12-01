@@ -1,0 +1,203 @@
+[
+  {
+    "search_query": "fintech digital payments",
+    "relevant": [
+      {
+        "section": "Arbisoft Case Studies",
+        "title": "Enabling efficient Digital Payments with ZainCash"
+      },
+      {
+        "section": "Fintech Design",
+        "title": "Secure and Engaging Mobile Payments with Zain Cash"
+      },
+      {
+        "section": "Fintech Design",
+        "title": "Delivering a Secure Digital Wallet Experience for HyperJar"
+      },
+      {
+        "section": "Mobile App Development",
+        "title": "Revamping CareemPay for a Greater Impact"
+      },
+      {
+        "section": "Fintech Design",
+        "title": "Creating a Seamless and Secure Payment Ecosystem"
+      },
+      {
+        "section": "Fintech Design",
+        "title": "Innovating with an automated financing platform"
+      },
+      {
+        "section": "Fintech Design",
+        "title": "From Traditional Booking to Decentralized Blockchain"
+      },
+      {
+        "section": "Fintech Design",
+        "title": "Empowering underserved consumers with PayPerks"
+      }
+    ]
+  },
+  {
+    "search_query": "React Native",
+    "relevant": [
+      {
+        "section": "Arbisoft Case Studies",
+        "title": "Educational Games for Cognitive Development with the World Bank"
+      },
+      {
+        "section": "Arbisoft Case Studies",
+        "title": "Crew logistics, reimagined with zero downtime and global expansion"
+      },
+      {
+        "section": "Arbisoft Case Studies",
+        "title": "Transforming the user experience with seamless service integration and real-time support"
+      },
+      {
+        "section": "Arbisoft Case Studies",
+        "title": "Enabling efficient Digital Payments with ZainCash"
+      },
+      {
+        "section": "Cross platform App Case Studies",
+        "title": "Cross-Platform Development and Security Enhancement for Landit"
+      },
+      {
+        "section": "Cross platform App Case Studies",
+        "title": "Bringing Xiangqi to a Global Audience with a Scalable, Cross-Platform Solution"
+      },
+      {
+        "section": "Cross platform App Case Studies",
+        "title": "Transforming Customer Feedback Analysis with CXMeter"
+      },
+      {
+        "section": "Web / Mobile App Development (Search Interface)",
+        "title": "Jobcase’s Search Interface for Smarter Career Matching"
+      },
+      {
+        "section": "Web / Mobile App Development (Search Interface)",
+        "title": "Travelliance’s Search for Seamless Crew Accommodations"
+      },
+      {
+        "section": "Ecommerce",
+        "title": "Reimagining the Equestrian Marketplace for Cavago"
+      },
+      {
+        "section": "Fintech Design",
+        "title": "Secure and Engaging Mobile Payments with Zain Cash"
+      },
+      {
+        "section": "QA",
+        "title": "Global Crew Accommodation Solutions Platform"
+      },
+      {
+        "section": "Healthcare",
+        "title": "Redefining User-Friendly Healthcare Access with Umwella"
+      },
+      {
+        "section": "SaaS",
+        "title": "Transforming Customer Feedback with CX Meter"
+      },
+      {
+        "section": "Travel (General+ Global Distribution Systems)",
+        "title": "Case Study: Streamlining Airline Accommodations: How Travelliance Elevated Global Logistics and Scalability"
+      }
+    ]
+  },
+  {
+    "search_query": "travel flight hotel",
+    "relevant": [
+      {
+        "section": "Arbisoft Case Studies",
+        "title": "Elevating KAYAK's Mobile Experience in Travel Tech"
+      },
+      {
+        "section": "Web / Mobile App Development (Search Interface)",
+        "title": "Optimizing KAYAK's Search Interface for a Seamless Travel Experience"
+      },
+      {
+        "section": "Mobile App Development",
+        "title": "Crafting an Award-Winning Mobile Experience for KAYAK"
+      },
+      {
+        "section": "ML/AI",
+        "title": "Advanced Machine Learning for Travel Optimization"
+      },
+      {
+        "section": "QA",
+        "title": "Streamlining QA and Driving Innovation"
+      },
+      {
+        "section": "Travel (General+ Global Distribution Systems)",
+        "title": "Case Study: Optimizing Travel Booking through GDS Integration: The KAYAK-Arbisoft Partnership"
+      },
+      {
+        "section": "Arbisoft Case Studies",
+        "title": "Optimising user experience for Pakistan’s largest OTA"
+      },
+      {
+        "section": "Travel (General+ Global Distribution Systems)",
+        "title": "Case Study: Building a Comprehensive Online Travel Agency for Sastaticket.pk"
+      },
+      {
+        "section": "Arbisoft Case Studies",
+        "title": "Business Travel: Arbisoft’s Partnership with Lola"
+      },
+      {
+        "section": "Travel (General+ Global Distribution Systems)",
+        "title": "Case Study: Transforming Business Travel with Arbisoft: Lola's Technology Evolution"
+      }
+    ]
+  },
+  {
+    "search_query": "healthcare",
+    "relevant": [
+      {
+        "section": "Arbisoft Case Studies",
+        "title": "Enabling In-Office 3D Printing for Orthodontics"
+      },
+      {
+        "section": "Arbisoft Case Studies",
+        "title": "A Modern Approach to Orthodontic Appliance Manufacturing"
+      },
+      {
+        "section": "Healthcare",
+        "title": "A Modern Approach to Orthodontic Appliance Manufacturing"
+      },
+      {
+        "section": "Arbisoft Case Studies",
+        "title": "Optimizing Code Management for Reify Health’s SaaS Platform"
+      },
+      {
+        "section": "Healthcare",
+        "title": "Optimizing Code Management for Reify Health’s SaaS Platform"
+      },
+      {
+        "section": "Healthcare",
+        "title": "Migrating and Redesigning a Scalable Health Platform"
+      },
+      {
+        "section": "Healthcare",
+        "title": "Redefining User-Friendly Healthcare Access with Umwella"
+      }
+    ]
+  },
+  {
+    "search_query": "ecommerce marketplace",
+    "relevant": [
+      {
+        "section": "Ecommerce",
+        "title": "Twinner & Arbisoft: Shaping the Future of Car Buying"
+      },
+      {
+        "section": "Ecommerce",
+        "title": "Reimagining the Equestrian Marketplace for Cavago"
+      },
+      {
+        "section": "Ecommerce",
+        "title": "Scaling Cheetay’s Multi-App Delivery Platform Across Pakistan"
+      },
+      {
+        "section": "Ecommerce",
+        "title": "Enabling Brands With Real-Time Store-Level Insights"
+      }
+    ]
+  }
+]
