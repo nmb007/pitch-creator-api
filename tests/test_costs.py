@@ -109,9 +109,11 @@ def test_record_model_usage_writes_row_with_scope() -> None:
 
 
 def test_write_cost_workbook(tmp_path: Path) -> None:
+    browse_pitch_id = uuid4()
+    revise_pitch_id = uuid4()
     rows = [
         SimpleNamespace(
-            feature="deck_ingest",
+            feature="outline",
             call_name="outline",
             provider="openai",
             model="groq/openai/gpt-oss-120b",
@@ -134,7 +136,21 @@ def test_write_cost_workbook(tmp_path: Path) -> None:
             duration_ms=200,
             cost_usd=0.002,
             cost_basis="cpu_time",
-            pitch_id=uuid4(),
+            pitch_id=browse_pitch_id,
+            deck_id=None,
+            created_at=None,
+        ),
+        SimpleNamespace(
+            feature="update_body",
+            call_name="complete_json",
+            provider="openai",
+            model="openai/gpt-oss-120b",
+            prompt_tokens=8,
+            completion_tokens=4,
+            duration_ms=100,
+            cost_usd=0.003,
+            cost_basis="tokens",
+            pitch_id=revise_pitch_id,
             deck_id=None,
             created_at=None,
         ),
@@ -144,21 +160,30 @@ def test_write_cost_workbook(tmp_path: Path) -> None:
         rows=rows,
         slide_count=40,
         study_count=12,
+        case_studies_note=150,
     )
     book = load_workbook(path)
-    assert book.sheetnames == ["Summary", "Calls", "Rates"]
-    summary = book["Summary"]
-    assert summary["A1"].value == "feature"
-    assert summary["A2"].value == "deck_ingest"
-    assert summary["G2"].value == 40
-    assert summary["H2"].value == 12
-    calls = book["Calls"]
-    assert calls["A2"].value == "deck_ingest"
+    assert book.sheetnames == ["Cost Summary", "Assumptions", "Call Detail"]
+    summary = book["Cost Summary"]
+    assert "150 case studies" in (summary["A4"].value or "")
+    assert summary["A7"].value == "Ingestion of PPTX file"
+    assert summary["B7"].value == pytest.approx(0.01)
+    assert summary["A8"].value == "browse_studies call"
+    assert summary["B8"].value == pytest.approx(0.002)
+    assert summary["A9"].value == "recommend + pitch creation"
+    assert summary["A10"].value == "Revise tools (one call each)"
+    assert summary["B10"].value == pytest.approx(0.003)
+    assert summary["A11"].value == "  • update_body (one call)"
+    # Total skips revise sub-lines
+    total_row = next(
+        i for i in range(1, 30) if summary.cell(i, 1).value == "Total"
+    )
+    assert summary.cell(total_row, 2).value == pytest.approx(0.015)
+    assumptions = book["Assumptions"]
+    assert assumptions["A1"].value.startswith("Assumptions")
+    calls = book["Call Detail"]
+    assert calls["A2"].value == "outline"
     assert calls["B3"].value == "embed_texts"
-    rates = book["Rates"]
-    assert rates["A2"].value == "openai/gpt-oss-120b"
-    assert rates["B2"].value == 0.15
-    assert rates["C2"].value == 0.60
 
 
 def test_confirm_destructive_reset_requires_yes() -> None:
