@@ -66,9 +66,11 @@ os.environ["STRUCTURE_MODEL_REPO"] = "Qwen/Qwen2.5-7B-Instruct-GGUF"
 os.environ["STRUCTURE_MODEL_FILE"] = "qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf"
 os.environ["STRUCTURE_MODEL_THREADS"] = "4"
 os.environ["STRUCTURE_BATCH_SLIDES"] = "2"
+os.environ["MACHINE_HOURLY_USD"] = "1.0"
 
 from src.auth import service as auth_service  # noqa: E402
 from src.config import settings  # noqa: E402
+from src.costs import record as costs_record  # noqa: E402
 from src.database import get_sync_session as real_get_sync_session  # noqa: E402
 from src.decks import service as deck_service  # noqa: E402
 from src.main import app  # noqa: E402
@@ -105,6 +107,7 @@ def _sync_db(monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
     monkeypatch.setattr(pitch_graph, "get_sync_session", get_session)
     monkeypatch.setattr(pitch_generate, "get_sync_session", get_session)
     monkeypatch.setattr(pitch_tools, "get_sync_session", get_session)
+    monkeypatch.setattr(costs_record, "get_sync_session", get_session)
     try:
         yield
     finally:

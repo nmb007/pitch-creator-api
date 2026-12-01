@@ -21,6 +21,7 @@ SQLModel.metadata.naming_convention = POSTGRES_INDEXES_NAMING_CONVENTION
 
 # Register domain models on metadata for Alembic / create_all.
 from src.auth.models import User  # noqa: E402, F401
+from src.costs.models import ModelUsage  # noqa: E402, F401
 from src.decks.models import (  # noqa: E402, F401
     BrandAsset,
     DeckImport,

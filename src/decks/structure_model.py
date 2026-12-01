@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from src.config import settings
+from src.costs.scope import usage_scope
 from src.decks.drafts import FIELD_NAMES
 from src.llm import complete_json, model_name_for, provider_for
 
@@ -240,15 +241,16 @@ def _cached_complete(
         model_name_for("structure"),
         cache_path.stem[:12],
     )
-    payload = complete_json(
-        system=system_prompt,
-        user=user_message,
-        schema=schema,
-        role="structure",
-        tags=tags,
-        metadata=metadata,
-        run_name=run_name,
-    )
+    with usage_scope(feature="outline"):
+        payload = complete_json(
+            system=system_prompt,
+            user=user_message,
+            schema=schema,
+            role="structure",
+            tags=tags,
+            metadata=metadata,
+            run_name=run_name,
+        )
     if not isinstance(payload, dict):
         raise ValueError("Structure model JSON must be an object")
     # Do not write here. Invalid replies must not poison retries; parse commits

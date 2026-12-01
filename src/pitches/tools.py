@@ -13,9 +13,11 @@ from sqlalchemy import text
 from sqlmodel import delete
 
 from src.config import settings
+from src.costs.record import record_model_usage, tokens_from_message
+from src.costs.scope import usage_scope
 from src.database import get_sync_session
 from src.embeddings import embed_texts
-from src.llm import chat_model
+from src.llm import chat_model, model_name_for
 from src.pitches.grounding import ground_reason
 from src.pitches.models import PitchMatch
 from src.pitches.retrieval import (
@@ -107,7 +109,8 @@ def browse_studies(search_query: str) -> str:
     cleaned = search_query.strip()
     if len(cleaned) < MIN_QUERY_CHARS:
         return json.dumps({"ok": False, "error": "Query too short", "studies": []})
-    shortlist = _retrieve(cleaned)
+    with usage_scope(feature="browse_studies"):
+        shortlist = _retrieve(cleaned)
     rows = _study_rows(shortlist)
     _mark_awaiting_selection(False)
     return json.dumps({"ok": True, "mode": "browse", "study_count": len(rows), "studies": rows})
@@ -122,9 +125,10 @@ def recommend_pitch_studies(search_query: str, brief: str) -> str:
         return json.dumps({"ok": False, "error": "Query too short", "studies": []})
     if len(cleaned_brief) < MIN_QUERY_CHARS:
         return json.dumps({"ok": False, "error": "Brief too short", "studies": []})
-    shortlist = _retrieve(cleaned_query)
     pitch_id = UUID(current_pitch_id.get())
-    rows = _persist_matches(pitch_id, cleaned_brief, shortlist)
+    with usage_scope(feature="recommend_pitch_studies", pitch_id=pitch_id):
+        shortlist = _retrieve(cleaned_query)
+        rows = _persist_matches(pitch_id, cleaned_brief, shortlist)
     # An empty shortlist still needs an assistant reply. Only a saved list waits.
     _mark_awaiting_selection(bool(rows))
     return json.dumps({"ok": True, "mode": "pitch", "study_count": len(rows), "studies": rows})
@@ -297,13 +301,30 @@ def _draft_reason(prospect: str, title: str, quote: str, pitch_id: str) -> str:
         f"Passages:\n{quote[:6000]}"
     )
     try:
-        reply = chat_model().invoke(
-            prompt,
-            config={
-                "metadata": {"pitch_id": pitch_id, "model": settings.GROQ_MODEL},
-                "tags": [pitch_id, settings.GROQ_MODEL],
-            },
-        )
+        with usage_scope(feature="draft_reason", pitch_id=UUID(pitch_id)):
+            reply = chat_model().invoke(
+                prompt,
+                config={
+                    "metadata": {
+                        "pitch_id": pitch_id,
+                        "model": settings.GROQ_MODEL,
+                        "feature": "draft_reason",
+                        "ls_provider": "groq",
+                        "ls_model_name": model_name_for("pitch"),
+                    },
+                    "tags": [pitch_id, settings.GROQ_MODEL, "draft_reason"],
+                    "run_name": "draft_reason",
+                },
+            )
+            prompt_tokens, completion_tokens = tokens_from_message(reply)
+            record_model_usage(
+                call_name="draft_reason",
+                provider="groq",
+                model=model_name_for("pitch"),
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                cost_basis="tokens",
+            )
     except Exception:
         logger.exception("Groq reason failed for pitch %s", pitch_id)
         return _fallback(quote)

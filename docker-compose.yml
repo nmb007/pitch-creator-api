@@ -41,11 +41,13 @@ services:
       PYTHONUNBUFFERED: "1"
     volumes:
       - ./src:/app/src
+      - ./scripts:/app/scripts
       - ./migrations:/app/migrations
       - ./alembic.ini:/app/alembic.ini
       - ./storage:/app/storage
       - ./pyproject.toml:/app/pyproject.toml
       - ./uv.lock:/app/uv.lock
+      - ../../docs:/app/docs
       - model-cache:/root/.cache
     depends_on:
       db:

@@ -10,6 +10,7 @@ from uuid import UUID
 from sqlmodel import Session, select
 
 from src.config import settings
+from src.costs.scope import usage_scope
 from src.database import get_sync_session
 from src.decks.drafts import StudyDraft, chunk_texts, image_role
 from src.decks.ingest_log import IngestPhase, ingest_info
@@ -105,21 +106,22 @@ def run_import(deck_id: UUID) -> None:
         file_name = deck.file_name
     path = deck_path(deck_id)
     try:
-        ingest_info(deck_id, IngestPhase.READ, f"reading {file_name}.")
-        drafts = parse_pptx(path, deck_id=deck_id)
-        with get_sync_session() as session:
-            deck = session.get(DeckImport, deck_id)
-            if deck is None:
-                return
-            persist_drafts(session, deck, drafts)
-            deck.status = "completed"
-            session.add(deck)
-            session.commit()
-        ingest_info(
-            deck_id,
-            IngestPhase.DONE,
-            f"import completed. {len(drafts)} studies saved.",
-        )
+        with usage_scope(feature="deck_ingest", deck_id=deck_id):
+            ingest_info(deck_id, IngestPhase.READ, f"reading {file_name}.")
+            drafts = parse_pptx(path, deck_id=deck_id)
+            with get_sync_session() as session:
+                deck = session.get(DeckImport, deck_id)
+                if deck is None:
+                    return
+                persist_drafts(session, deck, drafts)
+                deck.status = "completed"
+                session.add(deck)
+                session.commit()
+            ingest_info(
+                deck_id,
+                IngestPhase.DONE,
+                f"import completed. {len(drafts)} studies saved.",
+            )
     except Exception:
         logger.exception("Deck import %s failed", deck_id)
         ingest_info(deck_id, IngestPhase.FAILED, "import failed.")
@@ -221,7 +223,8 @@ def persist_drafts(session: Session, deck: DeckImport, drafts: list[StudyDraft])
             IngestPhase.EMBED,
             f"embedding {len(embed_inputs)} texts for {len(pending)} studies.",
         )
-        vectors = embed_texts(embed_inputs)
+        with usage_scope(feature="embed", deck_id=deck.id):
+            vectors = embed_texts(embed_inputs)
         cursor = 0
         for _study, version, chunks, summary in pending:
             if summary is not None:

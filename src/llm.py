@@ -15,6 +15,8 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
 from src.config import settings
+from src.costs.record import record_model_usage, tokens_from_message
+from src.costs.scope import current_usage
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +84,12 @@ def complete_json(
         f" max_tokens={max_tokens}" if max_tokens else "",
     )
     if provider == "local":
-        return _complete_json_local(system=system, user=user, schema=schema)
+        return _complete_json_local(
+            system=system,
+            user=user,
+            schema=schema,
+            run_name=run_name,
+        )
     return _complete_json_langchain(
         system=system,
         user=user,
@@ -139,30 +146,56 @@ def _complete_json_langchain(
     run_name: str | None = None,
 ) -> dict[str, Any]:
     model = get_chat_model(role)
+    provider = provider_for(role)
+    model_name = model_name_for(role)
     # json_schema + strict uses constrained decoding on gpt-oss (and OpenAI).
     structured = model.with_structured_output(
         schema,
         method="json_schema",
         strict=True,
+        include_raw=True,
     )
     messages = [SystemMessage(content=system), HumanMessage(content=user)]
     limit = max(0, settings.STRUCTURE_LLM_RETRY_LIMIT)
     for attempt in range(limit + 1):
+        started = time.perf_counter()
         try:
-            return _as_json_object(
-                structured.invoke(
-                    messages,
-                    config=_langsmith_config(
-                        tags=tags,
-                        metadata=metadata,
-                        run_name=run_name,
-                        attempt=attempt,
-                    ),
-                )
+            result = structured.invoke(
+                messages,
+                config=_langsmith_config(
+                    tags=tags,
+                    metadata=metadata,
+                    run_name=run_name,
+                    attempt=attempt,
+                    provider=provider,
+                    model=model_name,
+                ),
             )
+            parsed, raw_message = _split_structured_result(result)
+            duration_ms = int((time.perf_counter() - started) * 1000)
+            prompt_tokens, completion_tokens = tokens_from_message(raw_message)
+            record_model_usage(
+                call_name=run_name or "complete_json",
+                provider=provider,
+                model=model_name,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                duration_ms=duration_ms,
+                cost_basis="tokens",
+            )
+            return _as_json_object(parsed)
         except Exception as exc:
+            duration_ms = int((time.perf_counter() - started) * 1000)
             if attempt == limit or not _retryable_json_error(exc):
                 raise
+            # Failed attempt still spent tokens; duration is recorded without a token total.
+            record_model_usage(
+                call_name=run_name or "complete_json",
+                provider=provider,
+                model=model_name,
+                duration_ms=duration_ms,
+                cost_basis="tokens",
+            )
             delay = _backoff_seconds(attempt)
             reason = _json_error_reason(exc)
             msg = (
@@ -176,15 +209,39 @@ def _complete_json_langchain(
     raise RuntimeError("LLM complete_json retries exhausted")
 
 
+def _split_structured_result(result: Any) -> tuple[Any, Any]:
+    """Support include_raw=True payloads and plain dict replies (tests)."""
+    if isinstance(result, dict) and "parsed" in result:
+        return result.get("parsed"), result.get("raw")
+    if hasattr(result, "parsed") and hasattr(result, "raw"):
+        return result.parsed, result.raw
+    return result, None
+
+
 def _langsmith_config(
     *,
     tags: list[str] | None,
     metadata: dict[str, Any] | None,
     run_name: str | None,
     attempt: int,
+    provider: str | None = None,
+    model: str | None = None,
 ) -> dict[str, Any]:
     """Build LangChain invoke config for LangSmith filters."""
     meta = {key: value for key, value in (metadata or {}).items() if value is not None}
+    ctx = current_usage()
+    if ctx.feature:
+        meta.setdefault("feature", ctx.feature)
+    if ctx.scenario_id:
+        meta.setdefault("scenario_id", ctx.scenario_id)
+    if ctx.pitch_id is not None:
+        meta.setdefault("pitch_id", str(ctx.pitch_id))
+    if ctx.deck_id is not None:
+        meta.setdefault("deck_id", str(ctx.deck_id))
+    if provider:
+        meta.setdefault("ls_provider", provider)
+    if model:
+        meta.setdefault("ls_model_name", model)
     meta["attempt"] = attempt + 1
     tag_list = list(tags or [])
     if attempt > 0 and "retry" not in tag_list:
@@ -238,7 +295,9 @@ def _complete_json_local(
     system: str,
     user: str,
     schema: dict[str, Any],
+    run_name: str | None = None,
 ) -> dict[str, Any]:
+    started = time.perf_counter()
     response = _local_llama().create_chat_completion(
         messages=[
             {"role": "system", "content": system},
@@ -249,6 +308,22 @@ def _complete_json_local(
             "schema": schema,
         },
         temperature=0,
+    )
+    duration_ms = int((time.perf_counter() - started) * 1000)
+    usage = response.get("usage") if isinstance(response, dict) else None
+    prompt_tokens = 0
+    completion_tokens = 0
+    if isinstance(usage, dict):
+        prompt_tokens = int(usage.get("prompt_tokens") or 0)
+        completion_tokens = int(usage.get("completion_tokens") or 0)
+    record_model_usage(
+        call_name=run_name or "complete_json_local",
+        provider="local",
+        model=settings.STRUCTURE_MODEL_FILE,
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        duration_ms=duration_ms,
+        cost_basis="cpu_time",
     )
     content = response["choices"][0]["message"]["content"]
     if not isinstance(content, str) or not content.strip():

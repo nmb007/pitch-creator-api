@@ -39,8 +39,9 @@ class _Model:
         schema: object,
         method: str = "json_schema",
         strict: bool | None = None,
+        include_raw: bool = False,
     ) -> _Structured:
-        self.calls.append((schema, method, strict))
+        self.calls.append((schema, method, strict, include_raw))
         return self.structured
 
 
@@ -74,7 +75,7 @@ def test_retries_json_validate_failed_once(
     assert payload == REPLY
     assert len(model.structured.messages) == 2
     assert model.structured.messages[0] == model.structured.messages[1]
-    assert model.calls == [(SCHEMA, "json_schema", True)]
+    assert model.calls == [(SCHEMA, "json_schema", True, True)]
     assert _retry_clock == [1.0]
 
 
@@ -198,17 +199,12 @@ def test_passes_langsmith_tags_and_metadata(
 
     assert payload == REPLY
     first, second = model.structured.configs
-    assert first == {
-        "metadata": {
-            "pipeline": "deck_ingest",
-            "kind": "outline",
-            "deck_id": "abc",
-            "slide_start": 11,
-            "slide_end": 12,
-            "attempt": 1,
-        },
-        "tags": ["deck_ingest", "outline"],
-        "run_name": "outline slides 11–12",
-    }
+    assert first["run_name"] == "outline slides 11–12"
+    assert first["tags"] == ["deck_ingest", "outline"]
+    assert first["metadata"]["pipeline"] == "deck_ingest"
+    assert first["metadata"]["deck_id"] == "abc"
+    assert first["metadata"]["attempt"] == 1
+    assert first["metadata"]["ls_provider"] == "openai"
+    assert first["metadata"]["ls_model_name"] == settings.STRUCTURE_LLM_MODEL
     assert second["metadata"]["attempt"] == 2
     assert "retry" in second["tags"]

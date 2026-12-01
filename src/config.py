@@ -76,6 +76,9 @@ class Settings(BaseSettings):
     STRUCTURE_MODEL_FILE: str
     STRUCTURE_MODEL_THREADS: int
     STRUCTURE_BATCH_SLIDES: int
+    # Local embed/rerank/GGUF dollars = elapsed_seconds * MACHINE_HOURLY_USD / 3600.
+    # None or 0 leaves local cost_usd blank.
+    MACHINE_HOURLY_USD: float | None = None
 
 
 settings = Settings()

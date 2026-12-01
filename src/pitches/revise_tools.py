@@ -9,6 +9,7 @@ from uuid import UUID
 
 from langchain_core.tools import tool
 
+from src.costs.scope import usage_scope
 from src.exceptions import ConflictError, NotFoundError
 from src.pitches.exceptions import EmptyInputError
 from src.pitches.generate import revise_body_content, view_url
@@ -74,13 +75,14 @@ def add_study(study_id: str, rewrite: bool) -> str:
     """
     pitch_id = _pitch_id()
     try:
-        page = add_page_study(
-            pitch_id=pitch_id,
-            user_id=_owner(),
-            study_id=UUID(study_id),
-            rewrite=rewrite,
-            source=SOURCE_CHAT,
-        )
+        with usage_scope(feature="add_study", pitch_id=pitch_id):
+            page = add_page_study(
+                pitch_id=pitch_id,
+                user_id=_owner(),
+                study_id=UUID(study_id),
+                rewrite=rewrite,
+                source=SOURCE_CHAT,
+            )
     except ValueError:
         return json.dumps({"ok": False, "error": "Invalid study_id"})
     except NotFoundError:
@@ -116,13 +118,14 @@ def remove_study(study_id: str, rewrite: bool) -> str:
     """
     pitch_id = _pitch_id()
     try:
-        page = remove_page_study(
-            pitch_id=pitch_id,
-            user_id=_owner(),
-            study_id=UUID(study_id),
-            rewrite=rewrite,
-            source=SOURCE_CHAT,
-        )
+        with usage_scope(feature="remove_study", pitch_id=pitch_id):
+            page = remove_page_study(
+                pitch_id=pitch_id,
+                user_id=_owner(),
+                study_id=UUID(study_id),
+                rewrite=rewrite,
+                source=SOURCE_CHAT,
+            )
     except ValueError:
         return json.dumps({"ok": False, "error": "Invalid study_id"})
     except NotFoundError:
@@ -184,21 +187,22 @@ def update_body(instruction: str, section: str = "") -> str:
     if not cleaned:
         return json.dumps({"ok": False, "error": "Instruction is empty"})
     try:
-        current = get_page(pitch_id, user_id)
-        new_body = revise_body_content(
-            pitch_id=pitch_id,
-            current_title=current["title"],
-            current_body=current["body"],
-            instruction=cleaned,
-            section=section.strip() or None,
-        )
-        page = update_page(
-            pitch_id=pitch_id,
-            user_id=user_id,
-            title=current["title"],
-            body=new_body,
-            source=SOURCE_CHAT,
-        )
+        with usage_scope(feature="update_body", pitch_id=pitch_id):
+            current = get_page(pitch_id, user_id)
+            new_body = revise_body_content(
+                pitch_id=pitch_id,
+                current_title=current["title"],
+                current_body=current["body"],
+                instruction=cleaned,
+                section=section.strip() or None,
+            )
+            page = update_page(
+                pitch_id=pitch_id,
+                user_id=user_id,
+                title=current["title"],
+                body=new_body,
+                source=SOURCE_CHAT,
+            )
     except EmptyInputError:
         return json.dumps({"ok": False, "error": "Title and body are required"})
     except NotFoundError:
@@ -220,7 +224,8 @@ def regenerate_page_tool() -> str:
     """
     pitch_id = _pitch_id()
     try:
-        page = regenerate_page(pitch_id=pitch_id, user_id=_owner(), source=SOURCE_CHAT)
+        with usage_scope(feature="regenerate_page", pitch_id=pitch_id):
+            page = regenerate_page(pitch_id=pitch_id, user_id=_owner(), source=SOURCE_CHAT)
     except NotFoundError:
         return json.dumps({"ok": False, "error": "Pitch page not found"})
     return json.dumps(

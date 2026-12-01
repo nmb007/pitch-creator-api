@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from src.config import settings
+from src.costs.scope import usage_scope
 from src.llm import complete_json, model_name_for, provider_for
 
 logger = logging.getLogger(__name__)
@@ -138,19 +139,21 @@ def _cached_complete(
         "model": model_name_for("structure"),
         "provider": provider_for("structure"),
     }
+    # Keep under model_usage.call_name (200) and readable in LangSmith filters.
     run_name = "client_name"
     if study_title:
-        short = study_title if len(study_title) <= 60 else f"{study_title[:57]}..."
+        short = study_title if len(study_title) <= 80 else f"{study_title[:77]}..."
         run_name = f"client_name {short}"
-    payload = complete_json(
-        system=CLIENT_SYSTEM_PROMPT,
-        user=user_message,
-        schema=CLIENT_JSON_SCHEMA,
-        role="structure",
-        tags=tags,
-        metadata=metadata,
-        run_name=run_name,
-    )
+    with usage_scope(feature="client_name"):
+        payload = complete_json(
+            system=CLIENT_SYSTEM_PROMPT,
+            user=user_message,
+            schema=CLIENT_JSON_SCHEMA,
+            role="structure",
+            tags=tags,
+            metadata=metadata,
+            run_name=run_name,
+        )
     if not isinstance(payload, dict):
         raise ValueError("Client model JSON must be an object")
     cache_path.write_text(json.dumps(payload))

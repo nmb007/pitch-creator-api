@@ -207,9 +207,17 @@ async def stream_turn(
             yield format_sse("assistant.message", message)
             yield format_sse("done", {})
             return
+        from src.costs.scope import current_usage
+
+        usage = current_usage()
+        meta = {"pitch_id": key, "model": settings.GROQ_MODEL}
+        if usage.feature:
+            meta["feature"] = usage.feature
+        if usage.scenario_id:
+            meta["scenario_id"] = usage.scenario_id
         config = {
             "configurable": {"thread_id": key},
-            "metadata": {"pitch_id": key, "model": settings.GROQ_MODEL},
+            "metadata": meta,
             "tags": [key, settings.GROQ_MODEL],
         }
         state_in = {
@@ -357,9 +365,17 @@ async def stream_selection(
                 result = write_generated_pitch(pitch_id=pitch_id, user_id=user_id)
                 yield format_sse("assistant.delta", {"text": result["message"]})
             else:
+                from src.costs.scope import current_usage
+
+                usage = current_usage()
+                meta = {"pitch_id": key, "model": settings.GROQ_MODEL}
+                if usage.feature:
+                    meta["feature"] = usage.feature
+                if usage.scenario_id:
+                    meta["scenario_id"] = usage.scenario_id
                 config = {
                     "configurable": {"thread_id": key},
-                    "metadata": {"pitch_id": key, "model": settings.GROQ_MODEL},
+                    "metadata": meta,
                     "tags": [key, settings.GROQ_MODEL],
                 }
                 async for event in graph.astream_events(
