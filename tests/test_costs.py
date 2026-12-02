@@ -130,7 +130,7 @@ def test_write_cost_workbook(tmp_path: Path) -> None:
             feature="browse_studies",
             call_name="embed_texts",
             provider="local",
-            model="BAAI/bge-small-en-v1.5",
+            model=settings.EMBEDDING_MODEL,
             prompt_tokens=5,
             completion_tokens=0,
             duration_ms=200,

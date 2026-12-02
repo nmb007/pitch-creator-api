@@ -11,8 +11,10 @@ def test_hidden_studies_are_excluded(monkeypatch) -> None:  # noqa: ANN001
     calls: list[int] = []
 
     def fake_embed(texts: list[str]) -> list[list[float]]:
+        from src.config import settings
+
         calls.append(len(texts))
-        return [[0.1] * 384 for _ in texts]
+        return [[0.1] * settings.EMBEDDING_DIMENSIONS for _ in texts]
 
     monkeypatch.setattr(deck_service, "embed_texts", fake_embed)
     kayak = _draft(
@@ -30,7 +32,7 @@ def test_hidden_studies_are_excluded(monkeypatch) -> None:  # noqa: ANN001
         session.flush()
         deck_service.persist_drafts(session, first, [kayak, wanderu])
         session.commit()
-        assert calls == [4]
+        assert calls == [2]
 
         second = DeckImport(
             uploaded_by=user.id, file_name="v2.pptx", sha256="b" * 64, status="running"

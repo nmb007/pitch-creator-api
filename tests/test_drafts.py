@@ -35,7 +35,7 @@ def test_chunk_texts_empty_when_no_body() -> None:
     assert chunk_texts(_draft()) == []
 
 
-def test_persist_skips_summary_and_chunks_when_body_empty(monkeypatch) -> None:  # noqa: ANN001
+def test_persist_skips_chunks_when_body_empty(monkeypatch) -> None:  # noqa: ANN001
     from sqlmodel import select
     from src.auth.models import User
     from src.decks import service as deck_service
@@ -44,8 +44,10 @@ def test_persist_skips_summary_and_chunks_when_body_empty(monkeypatch) -> None: 
     calls: list[list[str]] = []
 
     def fake_embed(texts: list[str]) -> list[list[float]]:
+        from src.config import settings
+
         calls.append(list(texts))
-        return [[0.1] * 384 for _ in texts]
+        return [[0.1] * settings.EMBEDDING_DIMENSIONS for _ in texts]
 
     monkeypatch.setattr(deck_service, "embed_texts", fake_embed)
     empty = _draft(
@@ -73,6 +75,5 @@ def test_persist_skips_summary_and_chunks_when_body_empty(monkeypatch) -> None: 
 
     assert study.title == "Learner Group (Clear Result Inc)"
     assert version.raw_text == ""
-    assert version.summary_embedding == [0.0] * 384
     assert chunks == []
     assert calls == []

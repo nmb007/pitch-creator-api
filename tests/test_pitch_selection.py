@@ -88,7 +88,6 @@ def _seed_pitch_with_matches(user_id, *, study_count: int = 2):  # noqa: ANN001
                 outcome="Outcome text.",
                 tech_stack="React Native",
                 raw_text="Full study text.",
-                summary_embedding=[0.0] * 384,
                 is_current=True,
             )
             session.add(version)

@@ -1114,6 +1114,7 @@ def test_raw_text_drops_title_and_banners(tmp_path) -> None:  # noqa: ANN001
 def test_one_chunk_per_filled_field(monkeypatch) -> None:  # noqa: ANN001
     from sqlmodel import select
     from src.auth.models import User
+    from src.config import settings
     from src.decks import service as deck_service
     from src.decks.drafts import StudyDraft
     from src.decks.models import DeckImport, StudyChunk
@@ -1121,7 +1122,7 @@ def test_one_chunk_per_filled_field(monkeypatch) -> None:  # noqa: ANN001
     monkeypatch.setattr(
         deck_service,
         "embed_texts",
-        lambda texts: [[0.1] * 384 for _ in texts],
+        lambda texts: [[0.1] * settings.EMBEDDING_DIMENSIONS for _ in texts],
     )
     draft = StudyDraft(
         section="Mobile",

@@ -64,7 +64,6 @@ def _seed_page_with_matches(user_id, *, selected_count: int = 1, total: int = 2)
                 outcome="Outcome text.",
                 tech_stack="React",
                 raw_text="Full study text.",
-                summary_embedding=[0.0] * 384,
                 is_current=True,
             )
             session.add(version)

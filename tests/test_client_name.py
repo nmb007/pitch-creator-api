@@ -148,6 +148,7 @@ def test_ask_client_name_calls_complete_json(monkeypatch, tmp_path) -> None:  # 
 def test_unchanged_study_keeps_client_name_without_rewrite(monkeypatch) -> None:  # noqa: ANN001
     from sqlmodel import select
     from src.auth.models import User
+    from src.config import settings
     from src.decks import service as deck_service
     from src.decks.drafts import StudyDraft
     from src.decks.models import DeckImport, Study
@@ -155,7 +156,7 @@ def test_unchanged_study_keeps_client_name_without_rewrite(monkeypatch) -> None:
     monkeypatch.setattr(
         deck_service,
         "embed_texts",
-        lambda texts: [[0.1] * 384 for _ in texts],
+        lambda texts: [[0.1] * settings.EMBEDDING_DIMENSIONS for _ in texts],
     )
     draft = StudyDraft(
         section="Mobile App Development",
