@@ -16,22 +16,23 @@ from src.llm import complete_json, model_name_for, provider_for
 logger = logging.getLogger(__name__)
 
 _MIN_EXPANDED_TERMS = 3
-_MAX_EXPANDED_TERMS = 12
+_MAX_EXPANDED_TERMS = 6
+# Longer queries are already specific; expanding them crowds the candidate pool.
+_MAX_QUERY_WORDS_TO_EXPAND = 2
 _WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+#_-]*")
 
 EXPAND_SYSTEM_PROMPT = """\
-You expand short search queries for Arbisoft / Edly case-study retrieval.
+You expand a short search query for Arbisoft / Edly case-study retrieval.
 
 Given the user's search_query, return an expanded_query: a single line of \
-3 to 12 space-separated search terms useful for embedding and keyword search.
+4 to 6 space-separated search terms.
 
 Rules:
-- Keep the user's topic and important original words.
-- Add close synonyms and related domain terms a case study might use \
-(for example healthcare → medical clinical hospital patient orthodontics dental).
-- Prefer concrete nouns over filler words. No full sentences. No punctuation \
-except what appears inside product-like tokens (React Native stays two words).
-- Do not invent company names. Do not add instructions or explanations.
+- Repeat every word from the user's search_query.
+- Add only close synonyms of those words (healthcare → medical health clinical).
+- Do not add new sub-topics, industries, products, or features the user did not say \
+(do not turn marketplace into payment, vendor, or order management).
+- No full sentences. No company names. No explanations.
 - Reply with JSON only: {"expanded_query":"<terms>"}.
 """
 
@@ -50,6 +51,8 @@ def expand_search_query(query: str) -> str:
     """Return an LLM-expanded query for recall, or the original on failure."""
     original = query.strip()
     if not original:
+        return original
+    if len(_WORD.findall(original)) > _MAX_QUERY_WORDS_TO_EXPAND:
         return original
     try:
         payload = _cached_complete(original)
@@ -80,9 +83,10 @@ def normalize_expanded_query(raw: object, original: str) -> str | None:
     if len(words) > _MAX_EXPANDED_TERMS:
         words = words[:_MAX_EXPANDED_TERMS]
     expanded = " ".join(words)
-    # Keep at least one original token when the original had searchable words.
+    # Every original word must survive so the expansion stays on the user's topic.
     original_words = {word.lower() for word in _WORD.findall(original)}
-    if original_words and not original_words.intersection(word.lower() for word in words):
+    expanded_words = {word.lower() for word in words}
+    if original_words and not original_words.issubset(expanded_words):
         return None
     return expanded
 

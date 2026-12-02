@@ -50,7 +50,7 @@ class Settings(BaseSettings):
     # Hybrid chunk retrieval (browse_studies / recommend_pitch_studies).
     RETRIEVAL_VECTOR_K: int = 40
     RETRIEVAL_KEYWORD_K: int = 40
-    RETRIEVAL_FUSED_POOL: int = 40
+    RETRIEVAL_FUSED_POOL: int = 80
     RETRIEVAL_MAX_CHUNKS_PER_STUDY: int = 3
     RETRIEVAL_STUDY_LIMIT: int = 15
     RETRIEVAL_RRF_K: int = 60

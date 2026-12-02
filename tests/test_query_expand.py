@@ -13,10 +13,10 @@ from src.pitches import query_expand as qe
 def test_normalize_expanded_query_accepts_valid_terms() -> None:
     assert (
         qe.normalize_expanded_query(
-            "healthcare medical clinical hospital patient orthodontics",
+            "healthcare medical health clinical hospital",
             "healthcare",
         )
-        == "healthcare medical clinical hospital patient orthodontics"
+        == "healthcare medical health clinical hospital"
     )
 
 
@@ -30,11 +30,11 @@ def test_normalize_expanded_query_clamps_too_long() -> None:
     raw = f"healthcare {words}"
     out = qe.normalize_expanded_query(raw, "healthcare")
     assert out is not None
-    assert len(out.split()) == 12
+    assert len(out.split()) == 6
     assert out.split()[0] == "healthcare"
 
 
-def test_normalize_expanded_query_requires_overlap_with_original() -> None:
+def test_normalize_expanded_query_requires_every_original_word() -> None:
     assert (
         qe.normalize_expanded_query(
             "fintech payments wallet banking mobile",
@@ -42,6 +42,21 @@ def test_normalize_expanded_query_requires_overlap_with_original() -> None:
         )
         is None
     )
+    assert (
+        qe.normalize_expanded_query(
+            "ecommerce online store retail shop",
+            "ecommerce marketplace",
+        )
+        is None
+    )
+
+
+def test_expand_skips_queries_longer_than_two_words(monkeypatch) -> None:  # noqa: ANN001
+    def boom(**kwargs):  # noqa: ANN003
+        raise AssertionError("should not call the model")
+
+    monkeypatch.setattr(qe, "complete_json", boom)
+    assert qe.expand_search_query("travel flight hotel") == "travel flight hotel"
 
 
 def test_expand_search_query_uses_cache(monkeypatch, tmp_path: Path) -> None:  # noqa: ANN001
