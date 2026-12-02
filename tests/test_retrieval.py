@@ -10,6 +10,7 @@ from src.pitches.retrieval import (
     keyword_or_tsquery_sql,
     phrase_match_sql,
     query_phrases,
+    rerank_document_text,
     rrf_merge,
 )
 
@@ -86,6 +87,25 @@ def test_group_keeps_second_study_when_first_has_many_chunks() -> None:
     assert [item["study_id"] for item in studies] == ["landit", "zain"]
     assert len(studies[0]["chunks"]) == 3
     assert studies[1]["chunks"][0]["text"] == "Z1"
+
+
+def test_rerank_document_text_prepends_section_and_title() -> None:
+    assert (
+        rerank_document_text(
+            category="Healthcare",
+            title="A Modern Approach to Orthodontic Appliance Manufacturing",
+            text="The platform revolutionized orthodontic appliance production.",
+        )
+        == (
+            "Healthcare | A Modern Approach to Orthodontic Appliance Manufacturing\n\n"
+            "The platform revolutionized orthodontic appliance production."
+        )
+    )
+    assert (
+        rerank_document_text(category="", title="Umwella", text="Healthcare access.")
+        == "Umwella\n\nHealthcare access."
+    )
+    assert rerank_document_text(category="", title="", text="body only") == "body only"
 
 
 def test_chunk_part_name_matches_field_or_body() -> None:

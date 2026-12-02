@@ -38,6 +38,7 @@ from src.pitches.retrieval import (  # noqa: E402
     keyword_or_tsquery_sql,
     phrase_match_sql,
     query_phrases,
+    rerank_document_text,
     rrf_merge,
 )
 from src.pitches.tools import _CHUNK_SELECT, _vector_literal  # noqa: E402
@@ -335,7 +336,17 @@ def main(argv: list[str] | None = None) -> int:
         _print_watch_table(presence)
         return 0
 
-    scores = rerank_texts(query, [item["text"] for item in candidates])
+    scores = rerank_texts(
+        query,
+        [
+            rerank_document_text(
+                category=item["category"],
+                title=item["title"],
+                text=item["text"],
+            )
+            for item in candidates
+        ],
+    )
     scored = [
         {**item, "score": float(score)} for item, score in zip(candidates, scores, strict=True)
     ]

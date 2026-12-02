@@ -50,6 +50,21 @@ def chunk_part_name(text: str, fields: dict[str, str]) -> str:
     return "body"
 
 
+def rerank_document_text(*, category: str, title: str, text: str) -> str:
+    """Build the document string scored by the cross-encoder.
+
+    Prepends section and title so the reranker sees study topic even when the
+    chunk body omits words like "healthcare". Stored chunk text is unchanged.
+    """
+    header = " | ".join(part for part in (category.strip(), title.strip()) if part)
+    body = text.strip()
+    if not header:
+        return body
+    if not body:
+        return header
+    return f"{header}\n\n{body}"
+
+
 def group_studies_by_best_chunk(
     scored_chunks: list[dict[str, Any]],
     *,
