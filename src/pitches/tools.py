@@ -20,6 +20,7 @@ from src.embeddings import embed_texts
 from src.llm import chat_model, model_name_for
 from src.pitches.grounding import ground_reason
 from src.pitches.models import PitchMatch
+from src.pitches.query_expand import expand_search_query
 from src.pitches.retrieval import (
     cap_chunks_per_study,
     chunk_part_name,
@@ -140,7 +141,9 @@ def pitch_tools() -> list[Any]:
 
 
 def _retrieve(query: str) -> list[dict[str, Any]]:
-    vector = embed_texts([query])[0]
+    # Expanded terms widen vector/keyword recall; rerank keeps the original query.
+    expanded = expand_search_query(query)
+    vector = embed_texts([expanded])[0]
     literal = _vector_literal(vector)
     with get_sync_session() as session:
         vector_rows = session.execute(
@@ -161,7 +164,7 @@ def _retrieve(query: str) -> list[dict[str, Any]]:
         or_tsquery = keyword_or_tsquery_sql()
         # Boost each word pair. Do not ILIKE the whole query: a longer
         # search_query never appears as one contiguous phrase.
-        phrase_sql, phrase_params = phrase_match_sql(query_phrases(query))
+        phrase_sql, phrase_params = phrase_match_sql(query_phrases(expanded))
         keyword_rows = session.execute(
             text(
                 f"""
@@ -178,7 +181,7 @@ def _retrieve(query: str) -> list[dict[str, Any]]:
                 """
             ),
             {
-                "q": query,
+                "q": expanded,
                 "limit": settings.RETRIEVAL_KEYWORD_K,
                 **phrase_params,
             },

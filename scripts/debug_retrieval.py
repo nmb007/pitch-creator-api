@@ -31,6 +31,7 @@ from src.config import settings  # noqa: E402
 from src.database import get_sync_session  # noqa: E402
 from src.decks.models import Study  # noqa: E402
 from src.embeddings import embed_texts  # noqa: E402
+from src.pitches.query_expand import expand_search_query  # noqa: E402
 from src.pitches.retrieval import (  # noqa: E402
     cap_chunks_per_study,
     chunk_part_name,
@@ -215,7 +216,9 @@ def main(argv: list[str] | None = None) -> int:
     watched = resolve_watch_list(args)
     watch_ids = {str(study_id) for study_id in watched}
 
+    expanded = expand_search_query(query)
     print(f"search_query: {query!r}")
+    print(f"expanded_query: {expanded!r}")
     print(
         "settings: "
         f"VECTOR_K={settings.RETRIEVAL_VECTOR_K} "
@@ -225,7 +228,7 @@ def main(argv: list[str] | None = None) -> int:
         f"STUDY_LIMIT={settings.RETRIEVAL_STUDY_LIMIT} "
         f"RERANK_MIN_SCORE={settings.RERANK_MIN_SCORE}"
     )
-    phrases = query_phrases(query)
+    phrases = query_phrases(expanded)
     print(f"keyword phrases: {phrases or '(none)'}")
     if watched:
         print(f"watching {len(watched)} studies:")
@@ -234,7 +237,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print("watching: (none — pass --eval, --title, or --study-id)")
 
-    vector = embed_texts([query])[0]
+    vector = embed_texts([expanded])[0]
     literal = _vector_literal(vector)
     presence: dict[str, dict[str, Any]] = {}
     for study_id, study in watched.items():
@@ -276,7 +279,7 @@ def main(argv: list[str] | None = None) -> int:
                 LIMIT :limit
                 """
             ),
-            {"q": query, "limit": settings.RETRIEVAL_KEYWORD_K, **phrase_params},
+            {"q": expanded, "limit": settings.RETRIEVAL_KEYWORD_K, **phrase_params},
         ).all()
 
     vector_study_ids = unique_study_ids(vector_rows)
