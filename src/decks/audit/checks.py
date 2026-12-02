@@ -19,7 +19,8 @@ from src.decks.blocks import SlideBlocks, TextBlock, read_pptx_blocks
 from src.decks.drafts import FIELD_NAMES, ImageDraft, chunk_texts, image_role
 from src.decks.models import DeckImport, Study, StudyChunk, StudyImage, StudyVersion
 from src.decks.parse import section_for
-from src.decks.service import SUMMARY_CHARS, deck_path, storage_root
+from src.config import settings
+from src.decks.service import deck_path, storage_root
 from src.decks.client_name import infer_client_name
 from src.decks.validate import build_raw_text, is_banner, is_format_legend
 from src.embeddings import embed_texts
@@ -678,30 +679,13 @@ def _chunk_checks(item: StoredStudy, key: str) -> list[CheckResult]:
 
 
 def _embedding_checks(item: StoredStudy, key: str) -> list[CheckResult]:
-    study = item.study
     version = item.version
     raw = (version.raw_text or "").strip()
     results: list[CheckResult] = []
-    summary_vector = version.summary_embedding
     stored_chunks = sorted(item.chunks, key=lambda row: row.position)
+    dims = settings.EMBEDDING_DIMENSIONS
 
     if not raw:
-        if _is_zero(summary_vector):
-            results.append(
-                CheckResult(
-                    "match",
-                    "summary_embedding is zero because raw_text is empty",
-                    key,
-                )
-            )
-        else:
-            results.append(
-                CheckResult(
-                    "incorrect",
-                    "summary_embedding should be zero when raw_text is empty",
-                    key,
-                )
-            )
         if not stored_chunks:
             results.append(
                 CheckResult("match", "no chunks stored because study body is empty", key)
@@ -716,36 +700,22 @@ def _embedding_checks(item: StoredStudy, key: str) -> list[CheckResult]:
             )
         return results
 
-    summary = f"{study.section}\n{study.title}\n{raw[:SUMMARY_CHARS]}"
     chunk_texts = [chunk.text for chunk in stored_chunks]
-    vectors = embed_texts([summary, *chunk_texts])
-    if _is_zero(summary_vector):
-        results.append(CheckResult("incorrect", "summary_embedding is a zero vector", key))
-    elif len(summary_vector) != 384:
-        results.append(
-            CheckResult(
-                "incorrect",
-                f"summary_embedding has {len(summary_vector)} dimensions; expected 384",
-                key,
-            )
-        )
-    elif _cosine(summary_vector, vectors[0]) >= COSINE_THRESHOLD:
-        results.append(CheckResult("match", "summary_embedding matches a fresh embedding", key))
-    else:
-        results.append(
-            CheckResult("incorrect", "summary_embedding does not match a fresh embedding", key)
-        )
+    vectors = embed_texts(chunk_texts) if chunk_texts else []
     for index, chunk in enumerate(stored_chunks):
-        expected = vectors[index + 1]
+        expected = vectors[index]
         if _is_zero(chunk.embedding):
             results.append(
                 CheckResult("incorrect", f"chunk {chunk.position} embedding is a zero vector", key)
             )
-        elif len(chunk.embedding) != 384:
+        elif len(chunk.embedding) != dims:
             results.append(
                 CheckResult(
                     "incorrect",
-                    f"chunk {chunk.position} embedding has {len(chunk.embedding)} dimensions",
+                    (
+                        f"chunk {chunk.position} embedding has {len(chunk.embedding)} dimensions; "
+                        f"expected {dims}"
+                    ),
                     key,
                 )
             )

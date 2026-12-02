@@ -10,6 +10,7 @@ from pptx import Presentation
 from pptx.util import Inches
 from sqlmodel import select
 from src.auth.models import User
+from src.config import settings
 from src.decks import service as deck_service
 from src.decks.audit import checks as audit_checks
 from src.decks.audit import format_report, run_audit
@@ -788,9 +789,10 @@ def test_unclaimed_body_block(monkeypatch, tmp_path) -> None:  # noqa: ANN001
 
 def _fake_embed(texts: list[str]) -> list[list[float]]:
     vectors: list[list[float]] = []
+    dims = settings.EMBEDDING_DIMENSIONS
     for text in texts:
         digest = hashlib.sha256(text.encode()).digest()
-        values = [((digest[i % len(digest)] / 255.0) - 0.5) for i in range(384)]
+        values = [((digest[i % len(digest)] / 255.0) - 0.5) for i in range(dims)]
         vectors.append(values)
     return vectors
 
@@ -903,9 +905,6 @@ def _seed_study(  # noqa: ANN001
             session.add(study)
             session.flush()
             version_raw = spec["raw_text"]
-            summary = (
-                f"{spec['section']}\n{spec['title']}\n{version_raw[: deck_service.SUMMARY_CHARS]}"
-            )
             field_parts = [
                 spec.get(name) or ""
                 for name in (
@@ -919,9 +918,7 @@ def _seed_study(  # noqa: ANN001
                 if spec.get(name)
             ]
             chunk_texts = field_parts or ([version_raw] if version_raw else [])
-            embed_summary = bool(version_raw.strip()) if isinstance(version_raw, str) else bool(version_raw)
-            embed_inputs = ([summary] if embed_summary else []) + chunk_texts
-            vectors = _fake_embed(embed_inputs) if embed_inputs else []
+            vectors = _fake_embed(chunk_texts) if chunk_texts else []
             version = StudyVersion(
                 study_id=study.id,
                 deck_import_id=deck.id,
@@ -934,20 +931,18 @@ def _seed_study(  # noqa: ANN001
                 outcome=spec.get("outcome") or "",
                 tech_stack=spec.get("tech_stack") or "",
                 raw_text=version_raw,
-                summary_embedding=vectors[0] if embed_summary else [0.0] * 384,
                 is_current=True,
             )
             session.add(version)
             session.flush()
             if not drop_chunks:
-                offset = 1 if embed_summary else 0
                 for position, text in enumerate(chunk_texts, start=1):
                     session.add(
                         StudyChunk(
                             study_version_id=version.id,
                             position=position,
                             text=text,
-                            embedding=vectors[offset + position - 1],
+                            embedding=vectors[position - 1],
                         )
                     )
             if image_sha256 is not None and spec["title"] == title:

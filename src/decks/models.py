@@ -8,7 +8,7 @@ from sqlalchemy.types import JSON
 from sqlmodel import Field
 
 from src.models import TimestampModel, UUIDModel, utcnow
-from src.vectors import Vector384
+from src.vectors import EmbeddingVector
 
 
 class DeckImport(UUIDModel, table=True):
@@ -48,7 +48,6 @@ class StudyVersion(UUIDModel, table=True):
     outcome: str = Field(default="")
     tech_stack: str = Field(default="")
     raw_text: str = Field(default="")
-    summary_embedding: list[float] = Field(sa_column=Column(Vector384()))
     is_current: bool = Field(default=True)
 
 
@@ -58,7 +57,7 @@ class StudyChunk(UUIDModel, table=True):
     study_version_id: UUID = Field(foreign_key="study_versions.id")
     position: int
     text: str
-    embedding: list[float] = Field(sa_column=Column(Vector384()))
+    embedding: list[float] = Field(sa_column=Column(EmbeddingVector()))
 
 
 class StudyImage(UUIDModel, table=True):

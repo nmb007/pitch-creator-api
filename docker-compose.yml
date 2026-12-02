@@ -39,6 +39,8 @@ services:
       - .env
     environment:
       PYTHONUNBUFFERED: "1"
+      # Persist FastEmbed/ONNX models on the model-cache volume (default is /tmp).
+      FASTEMBED_CACHE_PATH: /root/.cache/fastembed
     volumes:
       - ./src:/app/src
       - ./scripts:/app/scripts
@@ -68,6 +70,7 @@ services:
       - .env
     environment:
       PYTHONUNBUFFERED: "1"
+      FASTEMBED_CACHE_PATH: /root/.cache/fastembed
     volumes:
       - ./src:/app/src
       - ./scripts:/app/scripts

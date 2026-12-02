@@ -276,7 +276,7 @@ def _write_assumptions(
         ("Groq price source", GROQ_PRICE_SOURCE),
         (
             "Local models",
-            "BAAI/bge-small-en-v1.5 (embeddings) and BAAI/bge-reranker-v2-m3 (rerank)",
+            f"{settings.EMBEDDING_MODEL} (embeddings) and {settings.RERANK_MODEL} (rerank)",
         ),
         (
             "Local machine rate",

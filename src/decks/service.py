@@ -28,8 +28,6 @@ from src.exceptions import NotFoundError
 
 logger = logging.getLogger(__name__)
 
-SUMMARY_CHARS = 2000
-
 
 def storage_root() -> Path:
     root = Path(settings.STORAGE_DIR)
@@ -141,7 +139,7 @@ def mark_failed(deck_id: UUID) -> None:
 
 def persist_drafts(session: Session, deck: DeckImport, drafts: list[StudyDraft]) -> None:
     seen: set[tuple[str, str]] = set()
-    pending: list[tuple[Study, StudyVersion, list[str], str | None]] = []
+    pending: list[tuple[Study, StudyVersion, list[str]]] = []
     embed_inputs: list[str] = []
     skipped = 0
     changed = 0
@@ -183,12 +181,6 @@ def persist_drafts(session: Session, deck: DeckImport, drafts: list[StudyDraft])
             current.is_current = False
             session.add(current)
         chunks = chunk_texts(draft)
-        # Empty raw_text: keep a zero summary vector and do not invent chunk text.
-        summary = (
-            f"{draft.section}\n{draft.title}\n{draft.raw_text[:SUMMARY_CHARS]}"
-            if draft.raw_text.strip()
-            else None
-        )
         version = StudyVersion(
             study_id=study.id,
             deck_import_id=deck.id,
@@ -201,15 +193,12 @@ def persist_drafts(session: Session, deck: DeckImport, drafts: list[StudyDraft])
             outcome=draft.outcome,
             tech_stack=draft.tech_stack,
             raw_text=draft.raw_text,
-            summary_embedding=_zero(),
             is_current=True,
         )
         session.add(version)
         session.flush()
         _save_images(session, version, draft)
-        pending.append((study, version, chunks, summary))
-        if summary is not None:
-            embed_inputs.append(summary)
+        pending.append((study, version, chunks))
         embed_inputs.extend(chunks)
 
     ingest_info(
@@ -226,11 +215,7 @@ def persist_drafts(session: Session, deck: DeckImport, drafts: list[StudyDraft])
         with usage_scope(feature="embed", deck_id=deck.id):
             vectors = embed_texts(embed_inputs)
         cursor = 0
-        for _study, version, chunks, summary in pending:
-            if summary is not None:
-                version.summary_embedding = vectors[cursor]
-                cursor += 1
-                session.add(version)
+        for _study, version, chunks in pending:
             for position, text in enumerate(chunks, start=1):
                 session.add(
                     StudyChunk(
@@ -316,12 +301,6 @@ def _save_images(session: Session, version: StudyVersion, draft: StudyDraft) -> 
                 sha256=digest,
             )
         )
-
-
-def _zero() -> list[float]:
-    from src.config import settings as app_settings
-
-    return [0.0] * app_settings.EMBEDDING_DIMENSIONS
 
 
 def _placeholder_png() -> bytes:
