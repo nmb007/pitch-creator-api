@@ -109,18 +109,6 @@
         "title": "Optimizing KAYAK's Search Interface for a Seamless Travel Experience"
       },
       {
-        "section": "Mobile App Development",
-        "title": "Crafting an Award-Winning Mobile Experience for KAYAK"
-      },
-      {
-        "section": "ML/AI",
-        "title": "Advanced Machine Learning for Travel Optimization"
-      },
-      {
-        "section": "QA",
-        "title": "Streamlining QA and Driving Innovation"
-      },
-      {
         "section": "Travel (General+ Global Distribution Systems)",
         "title": "Case Study: Optimizing Travel Booking through GDS Integration: The KAYAK-Arbisoft Partnership"
       },
@@ -143,6 +131,18 @@
       {
         "section": "Travel (General+ Global Distribution Systems)",
         "title": "Case Study: Streamlining Airline Accommodations: How Travelliance Elevated Global Logistics and Scalability"
+      },
+      {
+        "section": "Arbisoft Case Studies",
+        "title": "Crew logistics, reimagined with zero downtime and global expansion"
+      },
+      {
+        "section": "Web / Mobile App Development (Search Interface)",
+        "title": "Travelliance’s Search for Seamless Crew Accommodations"
+      },
+      {
+        "section": "QA",
+        "title": "Global Crew Accommodation Solutions Platform"
       }
     ]
   },
