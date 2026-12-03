@@ -1,13 +1,14 @@
-"""Grade case-study search precision on the LangSmith dataset ``case-study-search``.
+"""Grade case-study search precision and recall on ``case-study-search``.
 
 Run manually from apps/api after uploading labels:
 
-  uv run python -m scripts.grade_case_study_search
+  docker compose exec -T worker python -m scripts.grade_case_study_search
 
 Calls ``_retrieve`` for each labeled query, scores precision as matches divided
-by the number of studies returned (0 when nothing is returned), and writes a
-new LangSmith experiment. Precision is stored as a 0-1 fraction so LangSmith
-shows it as a percentage.
+by the number of studies returned (0 when nothing is returned), and recall as
+matches divided by the size of the correct list (0 when that list is empty).
+Writes a new LangSmith experiment. Precision and recall are stored as 0-1
+fractions so LangSmith shows them as percentages.
 """
 
 from __future__ import annotations
@@ -43,26 +44,44 @@ def target(inputs: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def precision_evaluator(
+def search_evaluator(
     outputs: dict[str, Any],
     reference_outputs: dict[str, Any],
 ) -> list[dict[str, Any]]:
-    """Precision = matches / studies returned. Empty result is 0."""
+    """Precision = matches / returned. Recall = matches / correct list."""
     returned = [str(study_id) for study_id in outputs.get("study_ids") or []]
-    relevant = {
-        str(item["study_id"])
+    relevant_rows = [
+        item
         for item in (reference_outputs.get("relevant_studies") or [])
         if item.get("study_id")
-    }
-    count = len(returned)
-    if count == 0:
-        precision = 0.0
+    ]
+    relevant = {str(item["study_id"]) for item in relevant_rows}
+    returned_count = len(returned)
+    relevant_count = len(relevant)
+    matches = sum(1 for study_id in returned if study_id in relevant)
+    precision = 0.0 if returned_count == 0 else matches / returned_count
+    recall = 0.0 if relevant_count == 0 else matches / relevant_count
+
+    returned_set = set(returned)
+    missing = [
+        item
+        for item in relevant_rows
+        if str(item["study_id"]) not in returned_set
+    ]
+    if not missing:
+        comment = "all labeled studies returned"
     else:
-        matches = sum(1 for study_id in returned if study_id in relevant)
-        precision = matches / count
+        titles = [
+            f"{item.get('section') or '?'} | {item.get('title') or item['study_id']}"
+            for item in missing
+        ]
+        comment = "missing: " + "; ".join(titles)
+
     return [
         {"key": "precision", "score": precision},
-        {"key": "returned_count", "score": count},
+        {"key": "recall", "score": recall, "comment": comment},
+        {"key": "returned_count", "score": returned_count},
+        {"key": "relevant_count", "score": relevant_count},
     ]
 
 
@@ -82,11 +101,12 @@ def main() -> int:
         return 1
 
     print(f"Grading dataset {DATASET_NAME!r}…")
+    print(f"RETRIEVAL_STUDY_LIMIT={settings.RETRIEVAL_STUDY_LIMIT}")
     results = client.evaluate(
         target,
         data=DATASET_NAME,
-        evaluators=[precision_evaluator],
-        experiment_prefix="case-study-search-precision",
+        evaluators=[search_evaluator],
+        experiment_prefix="case-study-search",
         max_concurrency=1,
     )
     print(results)
