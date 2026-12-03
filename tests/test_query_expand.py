@@ -52,11 +52,37 @@ def test_normalize_expanded_query_requires_every_original_word() -> None:
 
 
 def test_expand_skips_queries_longer_than_two_words(monkeypatch) -> None:  # noqa: ANN001
+    from contextlib import contextmanager
+    from typing import Any, Iterator
+
     def boom(**kwargs):  # noqa: ANN003
         raise AssertionError("should not call the model")
 
+    captured: list[dict[str, Any]] = []
+
+    @contextmanager
+    def fake_span(
+        name: str,
+        *,
+        run_type: str = "chain",
+        inputs: dict[str, Any] | None = None,
+    ) -> Iterator[dict[str, Any]]:
+        outputs: dict[str, Any] = {}
+        yield outputs
+        captured.append({"name": name, "outputs": dict(outputs)})
+
     monkeypatch.setattr(qe, "complete_json", boom)
+    monkeypatch.setattr(qe, "span", fake_span)
     assert qe.expand_search_query("travel flight hotel") == "travel flight hotel"
+    assert captured == [
+        {
+            "name": "expand_search_query",
+            "outputs": {
+                "outcome": "skipped",
+                "expanded_query": "travel flight hotel",
+            },
+        }
+    ]
 
 
 def test_expand_search_query_uses_cache(monkeypatch, tmp_path: Path) -> None:  # noqa: ANN001

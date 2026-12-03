@@ -12,6 +12,7 @@ from typing import Any
 from src.config import settings
 from src.costs.scope import usage_scope
 from src.llm import complete_json, model_name_for, provider_for
+from src.tracing import span
 
 logger = logging.getLogger(__name__)
 
@@ -50,22 +51,36 @@ EXPAND_JSON_SCHEMA: dict[str, Any] = {
 def expand_search_query(query: str) -> str:
     """Return an LLM-expanded query for recall, or the original on failure."""
     original = query.strip()
-    if not original:
-        return original
-    if len(_WORD.findall(original)) > _MAX_QUERY_WORDS_TO_EXPAND:
-        return original
-    try:
-        payload = _cached_complete(original)
-        expanded = normalize_expanded_query(payload.get("expanded_query", ""), original)
-        if expanded is None:
-            logger.warning("Query expand rejected model output; using original %r", original)
+    with span(
+        "expand_search_query",
+        inputs={"search_query": original},
+    ) as outputs:
+        if not original:
+            outputs["outcome"] = "skipped"
+            outputs["expanded_query"] = original
             return original
-        if expanded != original:
-            logger.info("Query expand: %r -> %r", original, expanded)
-        return expanded
-    except Exception:
-        logger.exception("Query expand failed for %r; using original", original)
-        return original
+        if len(_WORD.findall(original)) > _MAX_QUERY_WORDS_TO_EXPAND:
+            outputs["outcome"] = "skipped"
+            outputs["expanded_query"] = original
+            return original
+        try:
+            payload, from_cache = _cached_complete(original)
+            expanded = normalize_expanded_query(payload.get("expanded_query", ""), original)
+            if expanded is None:
+                logger.warning("Query expand rejected model output; using original %r", original)
+                outputs["outcome"] = "fallback"
+                outputs["expanded_query"] = original
+                return original
+            if expanded != original:
+                logger.info("Query expand: %r -> %r", original, expanded)
+            outputs["outcome"] = "cache" if from_cache else "expanded"
+            outputs["expanded_query"] = expanded
+            return expanded
+        except Exception:
+            logger.exception("Query expand failed for %r; using original", original)
+            outputs["outcome"] = "fallback"
+            outputs["expanded_query"] = original
+            return original
 
 
 def normalize_expanded_query(raw: object, original: str) -> str | None:
@@ -91,11 +106,11 @@ def normalize_expanded_query(raw: object, original: str) -> str | None:
     return expanded
 
 
-def _cached_complete(user_query: str) -> dict[str, Any]:
+def _cached_complete(user_query: str) -> tuple[dict[str, Any], bool]:
     cache_path = _cache_path_for(user_query)
     if cache_path.exists():
         logger.info("Query expand: cache hit (%s…)", cache_path.stem[:12])
-        return json.loads(cache_path.read_text())
+        return json.loads(cache_path.read_text()), True
 
     with usage_scope(feature="expand_query"):
         payload = complete_json(
@@ -111,7 +126,7 @@ def _cached_complete(user_query: str) -> dict[str, Any]:
         raise ValueError("Query expand JSON must be an object")
     cache_path.write_text(json.dumps(payload))
     logger.info("Query expand: cached (%s…)", cache_path.stem[:12])
-    return payload
+    return payload, False
 
 
 def _cache_path_for(user_query: str) -> Path:

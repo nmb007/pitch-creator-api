@@ -32,6 +32,7 @@ from src.pitches.retrieval import (
     rrf_merge,
 )
 from src.rerank import rerank_texts
+from src.tracing import span
 
 logger = logging.getLogger(__name__)
 
@@ -146,46 +147,58 @@ def _retrieve(query: str) -> list[dict[str, Any]]:
     vector = embed_texts([expanded])[0]
     literal = _vector_literal(vector)
     with get_sync_session() as session:
-        vector_rows = session.execute(
-            text(
-                f"""
-                SELECT {_CHUNK_SELECT},
-                       (sc.embedding <=> CAST(:embedding AS vector)) AS distance
-                FROM study_chunks AS sc
-                JOIN study_versions AS sv
-                  ON sv.id = sc.study_version_id AND sv.is_current
-                JOIN studies AS s ON s.id = sv.study_id AND s.status = 'active'
-                ORDER BY sc.embedding <=> CAST(:embedding AS vector)
-                LIMIT :limit
-                """
-            ),
-            {"embedding": literal, "limit": settings.RETRIEVAL_VECTOR_K},
-        ).all()
+        with span(
+            "vector_search",
+            inputs={"limit": settings.RETRIEVAL_VECTOR_K},
+        ) as vector_out:
+            vector_rows = session.execute(
+                text(
+                    f"""
+                    SELECT {_CHUNK_SELECT},
+                           (sc.embedding <=> CAST(:embedding AS vector)) AS distance
+                    FROM study_chunks AS sc
+                    JOIN study_versions AS sv
+                      ON sv.id = sc.study_version_id AND sv.is_current
+                    JOIN studies AS s ON s.id = sv.study_id AND s.status = 'active'
+                    ORDER BY sc.embedding <=> CAST(:embedding AS vector)
+                    LIMIT :limit
+                    """
+                ),
+                {"embedding": literal, "limit": settings.RETRIEVAL_VECTOR_K},
+            ).all()
+            vector_out["row_count"] = len(vector_rows)
+            vector_out["limit"] = settings.RETRIEVAL_VECTOR_K
         or_tsquery = keyword_or_tsquery_sql()
         # Boost each word pair. Do not ILIKE the whole query: a longer
         # search_query never appears as one contiguous phrase.
         phrase_sql, phrase_params = phrase_match_sql(query_phrases(expanded))
-        keyword_rows = session.execute(
-            text(
-                f"""
-                SELECT {_CHUNK_SELECT},
-                       ts_rank_cd(sc.text_search, {or_tsquery}) AS rank,
-                       ({phrase_sql}) AS phrase_hit
-                FROM study_chunks AS sc
-                JOIN study_versions AS sv
-                  ON sv.id = sc.study_version_id AND sv.is_current
-                JOIN studies AS s ON s.id = sv.study_id AND s.status = 'active'
-                WHERE sc.text_search @@ {or_tsquery}
-                ORDER BY phrase_hit DESC, rank DESC
-                LIMIT :limit
-                """
-            ),
-            {
-                "q": expanded,
-                "limit": settings.RETRIEVAL_KEYWORD_K,
-                **phrase_params,
-            },
-        ).all()
+        with span(
+            "keyword_search",
+            inputs={"limit": settings.RETRIEVAL_KEYWORD_K},
+        ) as keyword_out:
+            keyword_rows = session.execute(
+                text(
+                    f"""
+                    SELECT {_CHUNK_SELECT},
+                           ts_rank_cd(sc.text_search, {or_tsquery}) AS rank,
+                           ({phrase_sql}) AS phrase_hit
+                    FROM study_chunks AS sc
+                    JOIN study_versions AS sv
+                      ON sv.id = sc.study_version_id AND sv.is_current
+                    JOIN studies AS s ON s.id = sv.study_id AND s.status = 'active'
+                    WHERE sc.text_search @@ {or_tsquery}
+                    ORDER BY phrase_hit DESC, rank DESC
+                    LIMIT :limit
+                    """
+                ),
+                {
+                    "q": expanded,
+                    "limit": settings.RETRIEVAL_KEYWORD_K,
+                    **phrase_params,
+                },
+            ).all()
+            keyword_out["row_count"] = len(keyword_rows)
+            keyword_out["limit"] = settings.RETRIEVAL_KEYWORD_K
 
         by_id: dict[str, Any] = {}
         for row in (*vector_rows, *keyword_rows):

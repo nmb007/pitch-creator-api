@@ -2,20 +2,41 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from types import SimpleNamespace
+from typing import Any, Iterator
 
 from src.pitches import tools as pitch_tools
+
+
+@contextmanager
+def _capture_span(
+    opened: list[str],
+    name: str,
+    *,
+    run_type: str = "chain",
+    inputs: dict[str, Any] | None = None,
+) -> Iterator[dict[str, Any]]:
+    opened.append(name)
+    outputs: dict[str, Any] = {}
+    yield outputs
 
 
 def test_retrieve_embeds_expanded_and_reranks_original(monkeypatch) -> None:  # noqa: ANN001
     embedded: list[str] = []
     keyword_q: list[str] = []
     rerank_queries: list[str] = []
+    opened: list[str] = []
 
     monkeypatch.setattr(
         pitch_tools,
         "expand_search_query",
         lambda query: "healthcare medical clinical hospital patient",
+    )
+    monkeypatch.setattr(
+        pitch_tools,
+        "span",
+        lambda *args, **kwargs: _capture_span(opened, *args, **kwargs),
     )
 
     def fake_embed(texts: list[str]) -> list[list[float]]:
@@ -54,6 +75,7 @@ def test_retrieve_embeds_expanded_and_reranks_original(monkeypatch) -> None:  # 
     assert embedded == ["healthcare medical clinical hospital patient"]
     assert keyword_q == ["healthcare medical clinical hospital patient"]
     assert rerank_queries == []  # no candidates → no rerank
+    assert opened == ["vector_search", "keyword_search"]
 
 
 def test_retrieve_reranks_with_original_when_candidates_exist(monkeypatch) -> None:  # noqa: ANN001
