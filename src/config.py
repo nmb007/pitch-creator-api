@@ -19,47 +19,47 @@ class Settings(BaseSettings):
     OPENAI_BASE_URL: str
     LANGSMITH_API_KEY: str
     # Optional LangSmith tracing extras (empty is fine when tracing is off).
-    LANGSMITH_TRACING: str = ""
-    LANGSMITH_ENDPOINT: str = ""
+    LANGSMITH_TRACING: str
+    LANGSMITH_ENDPOINT: str
     # Agent addressing (do not also set LANGSMITH_PROJECT).
-    LANGSMITH_AGENT_ID: str = ""
-    LANGSMITH_AGENT_ENVIRONMENT: str = ""
+    LANGSMITH_AGENT_ID: str
+    LANGSMITH_AGENT_ENVIRONMENT: str
     SEED_USER_EMAIL: str
     SEED_USER_PASSWORD: str
     SEED_USER_NAME: str
     # Optional second seed user for Slack email matching (personal workspace).
-    SEED_SLACK_USER_EMAIL: str = ""
-    SEED_SLACK_USER_PASSWORD: str = ""
-    SEED_SLACK_USER_NAME: str = ""
+    SEED_SLACK_USER_EMAIL: str
+    SEED_SLACK_USER_PASSWORD: str
+    SEED_SLACK_USER_NAME: str
     # Slack Bolt. Empty token or signing secret leaves the Slack route unmounted.
-    SLACK_BOT_TOKEN: str = ""
-    SLACK_SIGNING_SECRET: str = ""
+    SLACK_BOT_TOKEN: str
+    SLACK_SIGNING_SECRET: str
     # Comma-separated Slack channel ids the bot may answer in.
-    SLACK_ALLOWED_CHANNEL_IDS: str = ""
+    SLACK_ALLOWED_CHANNEL_IDS: str
     # OAuth install (one-time). Client id/secret come from apps.manifest.create.
-    SLACK_CLIENT_ID: str = ""
-    SLACK_CLIENT_SECRET: str = ""
+    SLACK_CLIENT_ID: str
+    SLACK_CLIENT_SECRET: str
     # Must match the redirect_uri used in the Allow link (tunnel HTTPS + /slack/oauth/callback).
-    SLACK_REDIRECT_URI: str = ""
+    SLACK_REDIRECT_URI: str
     # Comma-separated browser origins. Empty means no cross-origin browser calls.
     CORS_ALLOW_ORIGINS: str
     # Origin used in assistant messages that link to the generated pitch view.
-    WEB_BASE_URL: str = "http://localhost:3000"
+    WEB_BASE_URL: str
     EMBEDDING_MODEL: str
     EMBEDDING_DIMENSIONS: int
     # Hybrid chunk retrieval (browse_studies / recommend_pitch_studies).
-    RETRIEVAL_VECTOR_K: int = 40
-    RETRIEVAL_KEYWORD_K: int = 40
-    RETRIEVAL_FUSED_POOL: int = 80
-    RETRIEVAL_MAX_CHUNKS_PER_STUDY: int = 3
-    RETRIEVAL_STUDY_LIMIT: int = 15
-    RETRIEVAL_RRF_K: int = 60
-    RERANK_MODEL: str = "BAAI/bge-reranker-v2-m3"
+    RETRIEVAL_VECTOR_K: int
+    RETRIEVAL_KEYWORD_K: int
+    RETRIEVAL_FUSED_POOL: int
+    RETRIEVAL_MAX_CHUNKS_PER_STUDY: int
+    RETRIEVAL_STUDY_LIMIT: int
+    RETRIEVAL_RRF_K: int
+    RERANK_MODEL: str
     # Query+chunk token budget BAAI recommends for v2-m3. Query is char-capped below.
-    RERANK_MAX_LENGTH: int = 1024
-    RERANK_QUERY_CHARS: int = 1500
+    RERANK_MAX_LENGTH: int
+    RERANK_QUERY_CHARS: int
     # Drop studies whose best chunk score is below this (raw cross-encoder logits).
-    RERANK_MIN_SCORE: float = -6.0
+    RERANK_MIN_SCORE: float
     # Structure ingest LLM: groq | openai | local
     STRUCTURE_LLM_PROVIDER: str
     # Empty uses GROQ_MODEL or the local GGUF file. Required when the provider is openai.
@@ -69,16 +69,16 @@ class Settings(BaseSettings):
     # Completion cap for structure calls. 0 omits the field.
     STRUCTURE_LLM_MAX_TOKENS: int
     # Retries after the first structure JSON call. Each wait doubles.
-    STRUCTURE_LLM_RETRY_LIMIT: int = 4
+    STRUCTURE_LLM_RETRY_LIMIT: int
     # Seconds before the first retry. Later retries wait twice as long.
-    STRUCTURE_LLM_RETRY_BASE_SECONDS: float = 1
+    STRUCTURE_LLM_RETRY_BASE_SECONDS: float
     STRUCTURE_MODEL_REPO: str
     STRUCTURE_MODEL_FILE: str
     STRUCTURE_MODEL_THREADS: int
     STRUCTURE_BATCH_SLIDES: int
     # Local embed/rerank/GGUF dollars = elapsed_seconds * MACHINE_HOURLY_USD / 3600.
-    # None or 0 leaves local cost_usd blank.
-    MACHINE_HOURLY_USD: float | None = None
+    # 0 leaves local cost_usd blank.
+    MACHINE_HOURLY_USD: float
 
 
 settings = Settings()

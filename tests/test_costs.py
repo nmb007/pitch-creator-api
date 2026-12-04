@@ -49,7 +49,7 @@ def test_cpu_cost_usd_from_hourly_rate(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_cpu_cost_usd_blank_when_hourly_unset(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(settings, "MACHINE_HOURLY_USD", None)
+    monkeypatch.setattr(settings, "MACHINE_HOURLY_USD", 0)
     assert cpu_cost_usd(duration_ms=5000) is None
 
 
