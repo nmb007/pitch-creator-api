@@ -129,14 +129,9 @@ def revise_body_content(
     brief, studies = _load_brief_and_studies(pitch_id)
     if not settings.GROQ_API_KEY:
         return current_body.strip()
-    parts = [
-        f"Prospect brief:\n{brief[:6000]}\n",
-        f"Current title:\n{current_title}\n",
-        f"Current body:\n{current_body}\n",
-        f"Instruction:\n{instruction.strip()}",
-    ]
-    if section and section.strip():
-        parts.append(f"Focus section:\n{section.strip()}")
+    # Groq caches an exact prefix. Brief, studies, and title stay put across
+    # body edits; the body, instruction, and focus section change every call.
+    parts = [f"Prospect brief:\n{brief[:6000]}\n"]
     if studies:
         parts.append("Selected case studies:")
         for index, study in enumerate(studies, start=1):
@@ -149,6 +144,11 @@ def revise_body_content(
                 f"Outcome: {study['outcome']}\n"
                 f"Tech stack: {study['tech_stack']}"
             )
+    parts.append(f"Current title:\n{current_title}\n")
+    parts.append(f"Current body:\n{current_body}\n")
+    parts.append(f"Instruction:\n{instruction.strip()}")
+    if section and section.strip():
+        parts.append(f"Focus section:\n{section.strip()}")
     try:
         raw = complete_json(
             system=_REVISE_BODY_SYSTEM,

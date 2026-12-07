@@ -250,6 +250,55 @@ def test_remove_update_regenerate_use_chat_source(monkeypatch) -> None:  # noqa:
         assert len(chat_revisions) >= 3
 
 
+def test_revise_body_prompt_puts_stable_context_before_the_edit(monkeypatch) -> None:  # noqa: ANN001
+    captured: list[str] = []
+
+    def fake_complete_json(**kwargs: object) -> dict[str, str]:
+        captured.append(str(kwargs.get("user") or ""))
+        return {"body": "## Why this matters\n\nUpdated."}
+
+    monkeypatch.setattr(generate_mod.settings, "GROQ_API_KEY", "test-key")
+    monkeypatch.setattr(
+        generate_mod,
+        "_load_brief_and_studies",
+        lambda pitch_id: (  # noqa: ARG005
+            "A healthcare company needs a patient portal.",
+            [
+                {
+                    "title": "Clinic Portal",
+                    "section": "Healthcare",
+                    "background": "Clinic background",
+                    "challenge": "Clinic challenge",
+                    "approach": "Clinic approach",
+                    "solution": "Clinic solution",
+                    "outcome": "Clinic outcome",
+                    "tech_stack": "React",
+                }
+            ],
+        ),
+    )
+    monkeypatch.setattr(generate_mod, "complete_json", fake_complete_json)
+
+    body = generate_mod.revise_body_content(
+        pitch_id=uuid4(),
+        current_title="Portal pitch",
+        current_body="## Why this matters\n\nOld body.",
+        instruction="Make the opening shorter",
+        section="Why this matters",
+    )
+
+    assert body.startswith("## Why this matters")
+    user = captured[0]
+    assert (
+        user.index("Prospect brief:")
+        < user.index("Selected case studies:")
+        < user.index("Current title:")
+        < user.index("Current body:")
+        < user.index("Instruction:")
+        < user.index("Focus section:")
+    )
+
+
 def test_decide_gate_revise_prompt_when_has_page(monkeypatch) -> None:  # noqa: ANN001
     systems: list[str] = []
 
