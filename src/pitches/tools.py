@@ -318,7 +318,7 @@ def _persist_matches(
 def _draft_reason(prospect: str, title: str, quote: str, pitch_id: str) -> str:
     if not quote:
         return ""
-    if not settings.GROQ_API_KEY:
+    if not settings.OPENAI_API_KEY:
         return _fallback(quote)
     prompt = (
         "Explain why this case study might fit the prospect. "
@@ -336,7 +336,7 @@ def _draft_reason(prospect: str, title: str, quote: str, pitch_id: str) -> str:
                         "pitch_id": pitch_id,
                         "model": settings.GROQ_MODEL,
                         "feature": "draft_reason",
-                        "ls_provider": "groq",
+                        "ls_provider": "openai",
                         "ls_model_name": model_name_for("pitch"),
                     },
                     "tags": [pitch_id, settings.GROQ_MODEL, "draft_reason"],
@@ -346,7 +346,7 @@ def _draft_reason(prospect: str, title: str, quote: str, pitch_id: str) -> str:
             prompt_tokens, completion_tokens = tokens_from_message(reply)
             record_model_usage(
                 call_name="draft_reason",
-                provider="groq",
+                provider="openai",
                 model=model_name_for("pitch"),
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,

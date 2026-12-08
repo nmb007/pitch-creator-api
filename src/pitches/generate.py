@@ -127,7 +127,7 @@ def revise_body_content(
 ) -> str:
     """Rewrite pitch body from instruction, grounded in brief + selected studies."""
     brief, studies = _load_brief_and_studies(pitch_id)
-    if not settings.GROQ_API_KEY:
+    if not settings.OPENAI_API_KEY:
         return current_body.strip()
     # Groq caches an exact prefix. Brief, studies, and title stay put across
     # body edits; the body, instruction, and focus section change every call.
@@ -267,7 +267,7 @@ def _load_brief_and_studies(pitch_id: UUID) -> tuple[str, list[dict[str, str]]]:
 def _draft_pitch(*, pitch_id: UUID, brief: str, studies: list[dict[str, str]]) -> dict[str, str]:
     if not studies:
         return {"title": "Pitch", "body": ""}
-    if not settings.GROQ_API_KEY:
+    if not settings.OPENAI_API_KEY:
         return {"title": "Pitch", "body": _fallback_body(studies)}
     parts = [f"Prospect brief:\n{brief[:6000]}\n", "Selected case studies:"]
     for index, study in enumerate(studies, start=1):

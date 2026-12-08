@@ -11,7 +11,6 @@ from langchain_core.messages import (
     AIMessage,
     BaseMessage,
     HumanMessage,
-    SystemMessage,
     ToolMessage,
 )
 from langgraph.graph import END, START, StateGraph
@@ -25,6 +24,7 @@ from src.costs.scope import usage_scope
 from src.database import get_sync_session
 from src.llm import chat_model, model_name_for
 from src.models import utcnow
+from src.pitches.context import prepare_model_history
 from src.pitches.generate import write_generated_pitch
 from src.pitches.models import Pitch, PitchMessage
 from src.pitches.policy import decide_gate
@@ -163,31 +163,37 @@ def make_agent_node(tools: list[Any], system_prompt: str, *, call_name: str):  #
         with usage_scope(feature=call_name, pitch_id=pitch_id):
             model = chat_model().bind_tools(tools)
             # System prompt is invoke-only so it is not duplicated in checkpointed messages.
-            history = [SystemMessage(content=system_prompt), *(state.get("messages") or [])]
-            reply = model.invoke(
-                history,
-                config={
-                    "metadata": {
-                        "pitch_id": str(pitch_id),
-                        "model": model_name_for("pitch"),
-                        "feature": call_name,
-                        "ls_provider": "groq",
-                        "ls_model_name": model_name_for("pitch"),
-                    },
-                    "tags": [str(pitch_id), settings.GROQ_MODEL, call_name],
-                    "run_name": call_name,
+            config = {
+                "metadata": {
+                    "pitch_id": str(pitch_id),
+                    "model": model_name_for("pitch"),
+                    "feature": call_name,
+                    "ls_provider": "openai",
+                    "ls_model_name": model_name_for("pitch"),
                 },
+                "tags": [str(pitch_id), settings.GROQ_MODEL, call_name],
+                "run_name": call_name,
+            }
+            reply, checkpoint_update = prepare_model_history(
+                messages=list(state.get("messages") or []),
+                system_prompt=system_prompt,
+                model=model,
+                tools=tools,
+                config=config,
+                pitch_id=pitch_id,
             )
             prompt_tokens, completion_tokens = tokens_from_message(reply)
             record_model_usage(
                 call_name=call_name,
-                provider="groq",
+                provider="openai",
                 model=model_name_for("pitch"),
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
                 cost_basis="tokens",
             )
             _persist_state_message(pitch_id, reply)
+            if checkpoint_update:
+                return {"messages": [*checkpoint_update, reply]}
             return {"messages": [reply]}
 
     return agent

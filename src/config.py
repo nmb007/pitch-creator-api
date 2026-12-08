@@ -12,9 +12,18 @@ class Settings(BaseSettings):
     DATABASE_URL: str
     CELERY_BROKER_URL: str
     STORAGE_DIR: str
-    GROQ_API_KEY: str
+    # Pitch chat model id on the OpenAI-compatible host (LiteLLM).
     GROQ_MODEL: str
-    GROQ_BASE_URL: str
+    # Summary model for long pitch threads (LiteLLM id).
+    PITCH_SUMMARY_MODEL: str
+    # Context window used as the summarization profile max_input_tokens.
+    PITCH_CONTEXT_WINDOW: int
+    # Summarize / clear-tool when conversation reaches this fraction of the window.
+    PITCH_SUMMARY_TRIGGER_FRACTION: float
+    # Recent messages kept after a summary rewrite.
+    PITCH_SUMMARY_KEEP_MESSAGES: int
+    # Most recent tool results to keep when clearing.
+    PITCH_CLEAR_TOOL_KEEP: int
     OPENAI_API_KEY: str
     OPENAI_BASE_URL: str
     LANGSMITH_API_KEY: str
@@ -60,7 +69,7 @@ class Settings(BaseSettings):
     RERANK_QUERY_CHARS: int
     # Drop studies whose best chunk score is below this (raw cross-encoder logits).
     RERANK_MIN_SCORE: float
-    # Structure ingest LLM: groq | openai | local
+    # Structure ingest LLM: openai (LiteLLM) | local. "groq" is rejected.
     STRUCTURE_LLM_PROVIDER: str
     # Empty uses GROQ_MODEL or the local GGUF file. Required when the provider is openai.
     STRUCTURE_LLM_MODEL: str

@@ -1,4 +1,4 @@
-"""Reusable chat LLM access. Switch provider with settings; Groq uses LangChain."""
+"""Reusable chat LLM access. Pitch and structure use the OpenAI-compatible host."""
 
 from __future__ import annotations
 
@@ -20,20 +20,20 @@ from src.costs.scope import current_usage
 
 logger = logging.getLogger(__name__)
 
-Provider = Literal["groq", "openai", "local"]
+Provider = Literal["openai", "local"]
 Role = Literal["default", "pitch", "structure"]
 
 
 def chat_model() -> BaseChatModel:
-    """Pitch / general chat model (Groq OpenAI-compatible via LangChain)."""
+    """Pitch / general chat model (OpenAI-compatible via LangChain)."""
     return get_chat_model("pitch")
 
 
 def get_chat_model(role: Role = "default") -> BaseChatModel:
     """Return a chat model for ``role``. Provider comes from settings."""
     provider = provider_for(role)
-    if provider in {"groq", "openai"}:
-        return _openai_compatible_model(role, provider)
+    if provider == "openai":
+        return _openai_compatible_model(role)
     if provider == "local":
         raise RuntimeError("Local GGUF chat is only used through complete_json(provider=local).")
     raise ValueError(f"Unknown LLM provider {provider!r}")
@@ -42,18 +42,18 @@ def get_chat_model(role: Role = "default") -> BaseChatModel:
 def provider_for(role: Role = "default") -> Provider:
     if role == "structure":
         return _as_provider(settings.STRUCTURE_LLM_PROVIDER)
-    # Pitch and default stay on Groq unless a broader switch is added later.
-    return "groq"
+    # Pitch and default always use the OpenAI-compatible host (LiteLLM).
+    return "openai"
 
 
 def model_name_for(role: Role = "default") -> str:
     provider = provider_for(role)
     if role == "structure" and settings.STRUCTURE_LLM_MODEL.strip():
         return settings.STRUCTURE_LLM_MODEL.strip()
-    if provider == "openai":
-        raise RuntimeError("STRUCTURE_LLM_MODEL is required for provider=openai")
     if provider == "local":
         return settings.STRUCTURE_MODEL_FILE
+    if role == "structure" and not settings.STRUCTURE_LLM_MODEL.strip():
+        raise RuntimeError("STRUCTURE_LLM_MODEL is required for provider=openai")
     return settings.GROQ_MODEL
 
 
@@ -102,23 +102,22 @@ def complete_json(
 
 
 def _as_provider(value: str) -> Provider:
-    name = (value or "groq").strip().lower()
-    if name not in {"groq", "openai", "local"}:
-        raise ValueError(f"LLM provider must be groq, openai, or local; got {value!r}")
+    name = (value or "openai").strip().lower()
+    if name == "groq":
+        raise ValueError(
+            "STRUCTURE_LLM_PROVIDER=groq is no longer supported; "
+            "use openai (LiteLLM) or local"
+        )
+    if name not in {"openai", "local"}:
+        raise ValueError(f"LLM provider must be openai or local; got {value!r}")
     return name  # type: ignore[return-value]
 
 
-def _openai_compatible_model(role: Role, provider: Provider) -> ChatOpenAI:
-    if provider == "openai":
-        api_key = settings.OPENAI_API_KEY
-        base_url = settings.OPENAI_BASE_URL
-        if not api_key:
-            raise RuntimeError("OPENAI_API_KEY is required for provider=openai")
-    else:
-        api_key = settings.GROQ_API_KEY
-        base_url = settings.GROQ_BASE_URL
-        if not api_key:
-            raise RuntimeError("GROQ_API_KEY is required for provider=groq")
+def _openai_compatible_model(role: Role) -> ChatOpenAI:
+    api_key = settings.OPENAI_API_KEY
+    base_url = settings.OPENAI_BASE_URL
+    if not api_key:
+        raise RuntimeError("OPENAI_API_KEY is required for provider=openai")
     kwargs: dict[str, Any] = {
         "model": model_name_for(role),
         "api_key": api_key,

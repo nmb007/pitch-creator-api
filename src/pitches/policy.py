@@ -124,6 +124,9 @@ def _gate_user_payload(messages: Sequence[BaseMessage]) -> str:
 
 def _label_and_body(message: BaseMessage) -> tuple[str, str]:
     if isinstance(message, HumanMessage):
+        source = (message.additional_kwargs or {}).get("lc_source")
+        if source == "summarization":
+            return "Summary", _text_content(message.content)
         return "User", _text_content(message.content)
     if isinstance(message, ToolMessage):
         name = getattr(message, "name", None) or "tool"

@@ -257,7 +257,7 @@ def test_revise_body_prompt_puts_stable_context_before_the_edit(monkeypatch) -> 
         captured.append(str(kwargs.get("user") or ""))
         return {"body": "## Why this matters\n\nUpdated."}
 
-    monkeypatch.setattr(generate_mod.settings, "GROQ_API_KEY", "test-key")
+    monkeypatch.setattr(generate_mod.settings, "OPENAI_API_KEY", "test-key")
     monkeypatch.setattr(
         generate_mod,
         "_load_brief_and_studies",

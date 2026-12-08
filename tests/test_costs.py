@@ -38,6 +38,15 @@ def test_tokens_cost_usd_for_litellm_alias() -> None:
     assert cost == pytest.approx(0.30)
 
 
+def test_tokens_cost_usd_for_gpt_oss_20b() -> None:
+    cost = tokens_cost_usd(
+        model="groq/openai/gpt-oss-20b",
+        prompt_tokens=1_000_000,
+        completion_tokens=1_000_000,
+    )
+    assert cost == pytest.approx(0.53)
+
+
 def test_tokens_cost_usd_unknown_model() -> None:
     assert tokens_cost_usd(model="unknown-model", prompt_tokens=10, completion_tokens=10) is None
 
