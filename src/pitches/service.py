@@ -758,12 +758,32 @@ def _langgraph_node(event: dict) -> str:
 # Only these nodes may stream into the chat pending bubble. Nested LLMs inside
 # tools (rewrite/draft) report tools/revise_tools and must not leak as deltas.
 _CHAT_STREAM_NODES = frozenset({"agent", "revise_agent"})
+_SUMMARY_STATUS = "Chat context summarized"
+
+
+def _is_summarizer_event(event: dict) -> bool:
+    """True for the summary model call.
+
+    SummarizationMiddleware tags that call ``nostream`` and sets
+    ``lc_source=summarization``. It still runs inside the agent node, so the
+    node check alone would stream the summary into the pending bubble.
+    """
+    tags = event.get("tags") or []
+    if isinstance(tags, (list, tuple, set)) and "nostream" in tags:
+        return True
+    metadata = event.get("metadata") or {}
+    return metadata.get("lc_source") == "summarization"
 
 
 def _sse_from_graph_event(event: dict, *, pitch_id: UUID):
     """Map LangGraph astream_events → SSE. Chat deltas only from agent nodes."""
     kind = event.get("event")
     node = _langgraph_node(event)
+
+    if _is_summarizer_event(event):
+        if kind == "on_chat_model_start":
+            yield format_sse("status", {"text": _SUMMARY_STATUS})
+        return
 
     if kind == "on_chat_model_stream":
         if node not in _CHAT_STREAM_NODES:

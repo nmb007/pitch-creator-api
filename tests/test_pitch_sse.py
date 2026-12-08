@@ -48,6 +48,62 @@ def test_sse_chat_deltas_only_from_agent_nodes() -> None:
         assert leaked == [], node
 
 
+def test_sse_summarizer_emits_status_and_hides_tokens() -> None:
+    pitch_id = uuid4()
+    start = {
+        "event": "on_chat_model_start",
+        "name": "ChatOpenAI",
+        "tags": ["nostream"],
+        "metadata": {"langgraph_node": "agent", "lc_source": "summarization"},
+        "data": {},
+    }
+    status = list(pitch_service._sse_from_graph_event(start, pitch_id=pitch_id))
+    assert len(status) == 1
+    assert "event: status" in status[0]
+    assert pitch_service._SUMMARY_STATUS in status[0]
+
+    streamed = list(
+        pitch_service._sse_from_graph_event(
+            {
+                "event": "on_chat_model_stream",
+                "name": "ChatOpenAI",
+                "tags": ["nostream"],
+                "metadata": {"langgraph_node": "agent", "lc_source": "summarization"},
+                "data": {"chunk": AIMessageChunk(content="## SESSION INTENT\nPrior search.")},
+            },
+            pitch_id=pitch_id,
+        )
+    )
+    assert streamed == []
+
+    by_metadata_only = list(
+        pitch_service._sse_from_graph_event(
+            {
+                "event": "on_chat_model_stream",
+                "name": "ChatOpenAI",
+                "metadata": {"langgraph_node": "revise_agent", "lc_source": "summarization"},
+                "data": {"chunk": AIMessageChunk(content="## SESSION INTENT")},
+            },
+            pitch_id=pitch_id,
+        )
+    )
+    assert by_metadata_only == []
+
+    ended = list(
+        pitch_service._sse_from_graph_event(
+            {
+                "event": "on_chat_model_end",
+                "name": "ChatOpenAI",
+                "tags": ["nostream"],
+                "metadata": {"langgraph_node": "agent", "lc_source": "summarization"},
+                "data": {"output": AIMessageChunk(content="## SESSION INTENT")},
+            },
+            pitch_id=pitch_id,
+        )
+    )
+    assert ended == []
+
+
 async def _token(client) -> str:  # noqa: ANN001
     auth_service.ensure_user(
         username="sse@example.com",
