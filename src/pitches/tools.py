@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 from contextvars import ContextVar
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from langchain_core.runnables import RunnableConfig
@@ -105,7 +105,8 @@ _BROWSE_DESCRIPTION = f"""Find Arbisoft case studies matching a topic or capabil
 
 {SEARCH_QUERY_RULES.strip()}
 
-Each study includes a grounded why_matched sentence. The app shows those cards."""
+Each study includes a grounded why_matched sentence and a relevancy rating
+(high, medium, or low). The app shows those cards."""
 
 _RECOMMEND_DESCRIPTION = f"""Recommend the best case studies for a prospect brief or RFP-style pitch request.
 
@@ -288,12 +289,12 @@ def _browse_rows(
     shortlist: list[dict[str, Any]],
     pitch_id: str,
 ) -> list[dict[str, Any]]:
-    """Build browse studies with why_matched; omit chunks from the returned JSON."""
+    """Build browse studies with why_matched + relevancy; omit chunks from JSON."""
     rows: list[dict[str, Any]] = []
     for rank, item in enumerate(shortlist, start=1):
         chunks = list(item["chunks"])
         quote = "\n\n".join(chunk["text"] for chunk in chunks).strip()
-        drafted = _draft_reason(query, item["title"], quote, pitch_id)
+        drafted, relevancy = _draft_reason(query, item["title"], quote, pitch_id)
         rows.append(
             {
                 "rank": rank,
@@ -301,6 +302,7 @@ def _browse_rows(
                 "category": item["category"],
                 "title": item["title"],
                 "why_matched": ground_reason(drafted, quote) or _fallback(quote),
+                "relevancy": relevancy,
             }
         )
     return rows
@@ -317,7 +319,7 @@ def _persist_matches(
         for rank, item in enumerate(shortlist, start=1):
             chunks = list(item["chunks"])
             quote = "\n\n".join(chunk["text"] for chunk in chunks).strip()
-            drafted = _draft_reason(query, item["title"], quote, str(pitch_id))
+            drafted, _relevancy = _draft_reason(query, item["title"], quote, str(pitch_id))
             reason = ground_reason(drafted, quote) or _fallback(quote)
             session.add(
                 PitchMatch(
@@ -343,6 +345,8 @@ def _persist_matches(
         return rows
 
 
+Relevancy = Literal["high", "medium", "low"]
+
 _DRAFT_REASON_SCHEMA: dict[str, Any] = {
     "title": "DraftStudyReason",
     "type": "object",
@@ -351,23 +355,43 @@ _DRAFT_REASON_SCHEMA: dict[str, Any] = {
             "type": "string",
             "description": "One or two sentences grounded only in the passages",
         },
+        "relevancy": {
+            "type": "string",
+            "enum": ["high", "medium", "low"],
+            "description": (
+                "How well this study fits the prospect: high = strong direct fit, "
+                "medium = partial or adjacent fit, low = weak or tangential fit"
+            ),
+        },
     },
-    "required": ["why_matched"],
+    "required": ["why_matched", "relevancy"],
     "additionalProperties": False,
 }
 
 _DRAFT_REASON_SYSTEM = (
     "Explain why this case study might fit the prospect. "
     "Use only facts that appear in the passages. One or two sentences. "
-    'Reply with JSON only: {"why_matched":"<text>"}.'
+    "Also rate relevancy as high, medium, or low: high when the study closely "
+    "matches the prospect's industry, product, or capability; medium when it "
+    "partially matches; low when the link is weak or only tangential. "
+    'Reply with JSON only: {"why_matched":"<text>","relevancy":"high|medium|low"}.'
 )
 
 
-def _draft_reason(prospect: str, title: str, quote: str, pitch_id: str) -> str:
+def _normalize_relevancy(value: Any) -> Relevancy:
+    raw = str(value or "").strip().lower()
+    if raw in {"high", "medium", "low"}:
+        return raw  # type: ignore[return-value]
+    return "medium"
+
+
+def _draft_reason(
+    prospect: str, title: str, quote: str, pitch_id: str
+) -> tuple[str, Relevancy]:
     if not quote:
-        return ""
+        return "", "medium"
     if not settings.OPENAI_API_KEY:
-        return _fallback(quote)
+        return _fallback(quote), "medium"
     user = (
         f"Prospect:\n{prospect[:4000]}\n\n"
         f"Study: {title}\n\n"
@@ -390,9 +414,10 @@ def _draft_reason(prospect: str, title: str, quote: str, pitch_id: str) -> str:
             )
     except Exception:
         logger.exception("Draft reason failed for pitch %s", pitch_id)
-        return _fallback(quote)
+        return _fallback(quote), "medium"
     text = str(payload.get("why_matched") or "").strip()
-    return text or _fallback(quote)
+    relevancy = _normalize_relevancy(payload.get("relevancy"))
+    return (text or _fallback(quote)), relevancy
 
 
 def _fallback(quote: str) -> str:

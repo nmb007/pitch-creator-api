@@ -310,13 +310,28 @@ def _browse_list_text(messages: list[Any]) -> str | None:
         studies = payload.get("studies") or []
         if not studies:
             return "No matching studies found."
+        order = {"high": 0, "medium": 1, "low": 2}
+        sorted_studies = sorted(
+            studies,
+            key=lambda s: (
+                order.get(str((s or {}).get("relevancy") or "").lower(), 1),
+                (s or {}).get("rank") or 0,
+            ),
+        )
         lines = ["*Browse results*"]
-        for study in studies:
+        for study in sorted_studies:
             rank = study.get("rank", "")
             category = (study.get("category") or "").strip()
             title = (study.get("title") or "Untitled").strip()
             why = (study.get("why_matched") or "").strip()
-            header = f"{rank}. *{title}*"
+            relevancy = str(study.get("relevancy") or "").strip().lower()
+            labels = {
+                "high": "Strong match",
+                "medium": "Partial match",
+                "low": "Weak match",
+            }
+            fit = f" ({labels[relevancy]})" if relevancy in labels else ""
+            header = f"{rank}. *{title}*{fit}"
             if category:
                 header = f"{header} _{category}_"
             lines.append(header)
