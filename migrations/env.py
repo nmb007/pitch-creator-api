@@ -22,14 +22,13 @@ from src.pitches.models import (  # noqa: F401
     Pitch,
     PitchInput,
     PitchMatch,
-    PitchMessage,
     PitchPage,
     PitchRevision,
 )
 from src.slack.models import SlackThread  # noqa: F401
 
 config = context.config
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+config.set_main_option("sqlalchemy.url", settings.PITCH_DATABASE_URL)
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

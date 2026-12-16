@@ -30,7 +30,7 @@ if str(ROOT) not in sys.path:
 from src import runtime  # noqa: E402
 from src.auth import service as auth_service  # noqa: E402
 from src.auth.models import User  # noqa: E402
-from src.config import checkpoint_conninfo, configure_tracing, settings  # noqa: E402
+from src.config import configure_tracing, settings  # noqa: E402
 from src.costs.models import ModelUsage  # noqa: E402
 from src.costs.scope import usage_scope  # noqa: E402
 from src.costs.workbook import write_cost_workbook  # noqa: E402
@@ -50,7 +50,6 @@ from src.pitches.models import (  # noqa: E402
     Pitch,
     PitchInput,
     PitchMatch,
-    PitchMessage,
     PitchPage,
     PitchRevision,
 )
@@ -127,9 +126,6 @@ def clear_studies_and_related_pitches(session: Session) -> None:
         session.execute(
             delete(PitchRevision).where(col(PitchRevision.pitch_id).in_(pitch_ids))
         )
-        session.execute(
-            delete(PitchMessage).where(col(PitchMessage.pitch_id).in_(pitch_ids))
-        )
         session.execute(delete(PitchInput).where(col(PitchInput.pitch_id).in_(pitch_ids)))
         session.execute(delete(PitchMatch).where(col(PitchMatch.pitch_id).in_(pitch_ids)))
         session.execute(delete(Pitch).where(col(Pitch.id).in_(pitch_ids)))
@@ -181,17 +177,37 @@ def create_deck_and_import(*, user_id: UUID, path: Path) -> UUID:
     return deck_id
 
 
-async def drain_sse(agen) -> None:  # noqa: ANN001
-    async for _ in agen:
-        pass
+async def run_graph_turn(*, pitch_id: UUID, text: str) -> None:
+    from langchain_core.messages import HumanMessage
+
+    graph = runtime.graph
+    if graph is None:
+        raise RuntimeError("runtime.graph is not set")
+    config = {"configurable": {"thread_id": str(pitch_id)}}
+    await graph.ainvoke(
+        {
+            "pitch_id": str(pitch_id),
+            "messages": [HumanMessage(content=text)],
+            "awaiting_selection": False,
+        },
+        config,
+    )
+
+
+async def resume_graph_selection(*, pitch_id: UUID, study_ids: list[str]) -> None:
+    from langgraph.types import Command
+
+    graph = runtime.graph
+    if graph is None:
+        raise RuntimeError("runtime.graph is not set")
+    config = {"configurable": {"thread_id": str(pitch_id)}}
+    await graph.ainvoke(Command(resume=study_ids), config)
 
 
 async def run_browse(*, user_id: UUID, scenario_id: str) -> UUID:
     pitch = pitch_service.create_from_message(user_id=user_id, message=BROWSE_QUERY)
     with usage_scope(scenario_id=scenario_id, pitch_id=pitch.id, feature="browse_studies"):
-        await drain_sse(
-            pitch_service.stream_turn(pitch_id=pitch.id, turn_text=BROWSE_QUERY, emit_ready=False)
-        )
+        await run_graph_turn(pitch_id=pitch.id, text=BROWSE_QUERY)
     return pitch.id
 
 
@@ -202,13 +218,12 @@ async def run_recommend_and_generate(*, user_id: UUID, scenario_id: str) -> UUID
         pitch_id=pitch.id,
         feature="recommend_pitch_studies",
     ):
-        await drain_sse(
-            pitch_service.stream_turn(
-                pitch_id=pitch.id,
-                turn_text=BOOKME_BRIEF,
-                emit_ready=False,
-            )
-        )
+        try:
+            await run_graph_turn(pitch_id=pitch.id, text=BOOKME_BRIEF)
+        except Exception as exc:
+            # Selection interrupt is expected after recommend.
+            if type(exc).__name__ != "GraphInterrupt":
+                raise
     matches = pitch_service.list_matches_public(pitch.id)
     study_ids = [UUID(str(item["study_id"])) for item in matches]
     if not study_ids:
@@ -220,13 +235,7 @@ async def run_recommend_and_generate(*, user_id: UUID, scenario_id: str) -> UUID
         study_ids=study_ids,
     )
     with usage_scope(scenario_id=scenario_id, pitch_id=pitch.id, feature="pitch_generate"):
-        await drain_sse(
-            pitch_service.stream_selection(
-                pitch_id=pitch.id,
-                user_id=user_id,
-                selected=selected,
-            )
-        )
+        await resume_graph_selection(pitch_id=pitch.id, study_ids=selected)
     return pitch.id
 
 
@@ -326,12 +335,10 @@ async def run_scenarios(*, output: Path) -> Path:
     scenario_id = str(uuid.uuid4())
     logger.info("scenario_id=%s", scenario_id)
 
-    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+    from langgraph.checkpoint.memory import MemorySaver
 
-    async with AsyncPostgresSaver.from_conn_string(checkpoint_conninfo()) as saver:
-        await saver.setup()
-        runtime.graph = compile_graph(saver)
-
+    runtime.graph = compile_graph(MemorySaver())
+    try:
         user_id = resolve_user_id()
         with usage_scope(scenario_id=scenario_id):
             deck_id = create_deck_and_import(user_id=user_id, path=pptx)
@@ -355,6 +362,8 @@ async def run_scenarios(*, output: Path) -> Path:
                 )
             else:
                 logger.warning("No pitch page after generate; skipping revise tools")
+    finally:
+        runtime.graph = None
 
     rows = load_scenario_rows(scenario_id)
     path = write_cost_workbook(
