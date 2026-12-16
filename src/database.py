@@ -34,14 +34,13 @@ from src.pitches.models import (  # noqa: E402, F401
     Pitch,
     PitchInput,
     PitchMatch,
-    PitchMessage,
     PitchPage,
     PitchRevision,
 )
 from src.slack.models import SlackThread  # noqa: E402, F401
 
-async_engine = create_async_engine(settings.DATABASE_URL, echo=False)
-sync_engine = create_engine(settings.DATABASE_URL, echo=False)
+async_engine = create_async_engine(settings.PITCH_DATABASE_URL, echo=False)
+sync_engine = create_engine(settings.PITCH_DATABASE_URL, echo=False)
 
 AsyncSessionLocal = async_sessionmaker(
     async_engine,
