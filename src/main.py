@@ -9,10 +9,9 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from src import runtime
 from src.auth.router import router as auth_router
-from src.config import checkpoint_conninfo, configure_tracing, cors_allow_origins, settings
+from src.config import configure_tracing, cors_allow_origins, settings
 from src.decks.router import router as decks_router
 from src.embeddings import embed_texts
-from src.pitches.graph import compile_graph
 from src.pitches.router import router as pitches_router
 from src.rerank import rerank_texts
 from src.slack.router import router as slack_router
@@ -38,17 +37,17 @@ async def lifespan(app: FastAPI):
     from src.slack.oauth import load_persisted_slack_secrets
 
     load_persisted_slack_secrets()
-    if settings.ENVIRONMENT == "test" or not settings.DATABASE_URL.startswith("postgresql"):
+    if settings.ENVIRONMENT == "test" or not settings.PITCH_DATABASE_URL.startswith(
+        "postgresql"
+    ):
         runtime.graph = None
         yield
         return
-    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-
-    async with AsyncPostgresSaver.from_conn_string(checkpoint_conninfo()) as saver:
-        await saver.setup()
-        runtime.graph = compile_graph(saver)
-        await asyncio.to_thread(warm_local_models)
-        yield
+    # Chat runs live in Aegra. Keep a local compiled graph only for scripts/tests
+    # that still call compile_graph with their own saver; the API no longer streams.
+    runtime.graph = None
+    await asyncio.to_thread(warm_local_models)
+    yield
     runtime.graph = None
 
 

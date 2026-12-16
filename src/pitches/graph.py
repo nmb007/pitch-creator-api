@@ -2,17 +2,12 @@
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Annotated, Any, Literal, TypedDict
 from uuid import UUID
 
-from langchain_core.messages import (
-    AIMessage,
-    BaseMessage,
-    HumanMessage,
-    ToolMessage,
-)
+from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
+from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
@@ -26,7 +21,7 @@ from src.llm import chat_model, model_name_for
 from src.models import utcnow
 from src.pitches.context import prepare_model_history
 from src.pitches.generate import write_generated_pitch
-from src.pitches.models import Pitch, PitchMessage
+from src.pitches.models import Pitch
 from src.pitches.policy import decide_gate
 from src.pitches.revise_tools import revise_tool_list
 from src.pitches.service import has_page
@@ -53,14 +48,9 @@ search_query only; brief is for explaining why each study fits.
 Use the conversation history: short follow-ups like "give me the last 5" refer to prior results.
 Do not invent studies. Rely on tool results. Keep replies professional.
 If tools return no studies, say so and ask for a clearer topic or brief.
-Base every claim on the chunks in the tool result.
-Name a technology or outcome only when it appears in one of those chunks.
-When browse_studies returns studies, cover every study in that result. Do not omit any for brevity.
+When browse_studies returns studies, stop after the tool call. The app shows those cards.
 When recommend_pitch_studies returns studies, stop after the tool call.
 The app shows those studies. Do not write a shortlist.
-Put clear matches first. If a study's chunks do not clearly support the user's ask,
-still include it under a short "Weaker or uncertain matches" section and say why the match is weak.
-Your reply must account for all studies (the full study_count when present).
 Write replies in Markdown only. Do not use HTML tags such as <br>.
 Inside tables, separate points with semicolons or a middle dot ( · ), not line-break tags."""
 
@@ -107,7 +97,25 @@ class PitchState(TypedDict, total=False):
     generated_message: str
 
 
-def compile_graph(checkpointer):  # noqa: ANN001, ANN202
+def _resolve_pitch_id(state: PitchState, config: RunnableConfig | None = None) -> str:
+    if state.get("pitch_id"):
+        return str(state["pitch_id"])
+    thread_id = ((config or {}).get("configurable") or {}).get("thread_id")
+    if thread_id:
+        return str(thread_id)
+    raise RuntimeError("pitch_id / thread_id is missing from the graph run")
+
+
+def _touch_pitch(pitch_id: UUID) -> None:
+    with get_sync_session() as session:
+        pitch = session.get(Pitch, pitch_id)
+        if pitch is not None:
+            pitch.updated_at = utcnow()
+            session.add(pitch)
+            session.commit()
+
+
+def build_graph():  # noqa: ANN201
     search_tools = pitch_tools()
     revise_tools = revise_tool_list()
     search_tool_node = ToolNode(search_tools)
@@ -140,7 +148,7 @@ def compile_graph(checkpointer):  # noqa: ANN001, ANN202
     builder.add_conditional_edges(
         "tools",
         route_after_tools,
-        {"agent": "agent", "maybe_wait": "maybe_wait"},
+        {"agent": "agent", "maybe_wait": "maybe_wait", END: END},
     )
     builder.add_conditional_edges(
         "revise_agent",
@@ -154,16 +162,23 @@ def compile_graph(checkpointer):  # noqa: ANN001, ANN202
         {"generate": "generate", END: END},
     )
     builder.add_edge("generate", END)
-    return builder.compile(checkpointer=checkpointer)
+    return builder
+
+
+def compile_graph(checkpointer=None):  # noqa: ANN001, ANN202
+    """Compile with an optional checkpointer (tests / scripts). Aegra loads `graph`."""
+    compiled = build_graph().compile(checkpointer=checkpointer)
+    return compiled
 
 
 def make_agent_node(tools: list[Any], system_prompt: str, *, call_name: str):  # noqa: ANN201
-    def agent(state: PitchState) -> dict[str, Any]:
-        pitch_id = UUID(state["pitch_id"])
+    def agent(state: PitchState, config: RunnableConfig) -> dict[str, Any]:
+        pitch_id = UUID(_resolve_pitch_id(state, config))
         with usage_scope(feature=call_name, pitch_id=pitch_id):
             model = chat_model().bind_tools(tools)
             # System prompt is invoke-only so it is not duplicated in checkpointed messages.
-            config = {
+            invoke_config = {
+                "configurable": dict((config or {}).get("configurable") or {}),
                 "metadata": {
                     "pitch_id": str(pitch_id),
                     "model": model_name_for("pitch"),
@@ -179,7 +194,7 @@ def make_agent_node(tools: list[Any], system_prompt: str, *, call_name: str):  #
                 system_prompt=system_prompt,
                 model=model,
                 tools=tools,
-                config=config,
+                config=invoke_config,
                 pitch_id=pitch_id,
             )
             prompt_tokens, completion_tokens = tokens_from_message(reply)
@@ -191,29 +206,32 @@ def make_agent_node(tools: list[Any], system_prompt: str, *, call_name: str):  #
                 completion_tokens=completion_tokens,
                 cost_basis="tokens",
             )
-            _persist_state_message(pitch_id, reply)
+            _touch_pitch(pitch_id)
+            out: dict[str, Any] = {"pitch_id": str(pitch_id)}
             if checkpoint_update:
-                return {"messages": [*checkpoint_update, reply]}
-            return {"messages": [reply]}
+                out["messages"] = [*checkpoint_update, reply]
+            else:
+                out["messages"] = [reply]
+            return out
 
     return agent
 
 
 def make_search_tools_node(tool_node: ToolNode):  # noqa: ANN201
-    def run_tools(state: PitchState) -> dict[str, Any]:
-        pitch_token = current_pitch_id.set(state["pitch_id"])
+    def run_tools(state: PitchState, config: RunnableConfig) -> dict[str, Any]:
+        pitch_id = _resolve_pitch_id(state, config)
+        pitch_token = current_pitch_id.set(pitch_id)
         box = {"ready": False}
         flag_token = awaiting_selection.set(box)
         try:
-            with usage_scope(pitch_id=UUID(state["pitch_id"])):
-                result = tool_node.invoke(state)
+            with usage_scope(pitch_id=UUID(pitch_id)):
+                result = tool_node.invoke(state, config=config)
         finally:
             current_pitch_id.reset(pitch_token)
             awaiting_selection.reset(flag_token)
-        pitch_id = UUID(state["pitch_id"])
-        for message in result.get("messages") or []:
-            _persist_state_message(pitch_id, message)
+        _touch_pitch(UUID(pitch_id))
         return {
+            "pitch_id": pitch_id,
             "messages": result.get("messages", []),
             "awaiting_selection": bool(box["ready"] or state.get("awaiting_selection")),
         }
@@ -222,23 +240,22 @@ def make_search_tools_node(tool_node: ToolNode):  # noqa: ANN201
 
 
 def make_revise_tools_node(tool_node: ToolNode):  # noqa: ANN201
-    def run_tools(state: PitchState) -> dict[str, Any]:
-        pitch_token = current_pitch_id.set(state["pitch_id"])
+    def run_tools(state: PitchState, config: RunnableConfig) -> dict[str, Any]:
+        pitch_id = _resolve_pitch_id(state, config)
+        pitch_token = current_pitch_id.set(pitch_id)
         try:
-            with usage_scope(pitch_id=UUID(state["pitch_id"])):
-                result = tool_node.invoke(state)
+            with usage_scope(pitch_id=UUID(pitch_id)):
+                result = tool_node.invoke(state, config=config)
         finally:
             current_pitch_id.reset(pitch_token)
-        pitch_id = UUID(state["pitch_id"])
-        for message in result.get("messages") or []:
-            _persist_state_message(pitch_id, message)
-        return {"messages": result.get("messages", [])}
+        _touch_pitch(UUID(pitch_id))
+        return {"pitch_id": pitch_id, "messages": result.get("messages", [])}
 
     return run_tools
 
 
-def policy_gate(state: PitchState) -> dict[str, Any]:
-    pitch_id = state["pitch_id"]
+def policy_gate(state: PitchState, config: RunnableConfig) -> dict[str, Any]:
+    pitch_id = _resolve_pitch_id(state, config)
     page_exists = has_page(UUID(pitch_id))
     with usage_scope(feature="pitch_policy_gate", pitch_id=UUID(pitch_id)):
         decision, reply = decide_gate(
@@ -247,13 +264,18 @@ def policy_gate(state: PitchState) -> dict[str, Any]:
             has_page=page_exists,
         )
     if decision == "allow_tools":
-        return {"gate": decision, "has_page": page_exists}
+        return {"pitch_id": pitch_id, "gate": decision, "has_page": page_exists}
     body = reply.strip() or (
         _FALLBACK_REVISE_GATE_REPLY if page_exists else _FALLBACK_GATE_REPLY
     )
     message = AIMessage(content=body)
-    _persist_state_message(UUID(pitch_id), message)
-    return {"gate": decision, "has_page": page_exists, "messages": [message]}
+    _touch_pitch(UUID(pitch_id))
+    return {
+        "pitch_id": pitch_id,
+        "gate": decision,
+        "has_page": page_exists,
+        "messages": [message],
+    }
 
 
 def route_after_gate(state: PitchState) -> str:
@@ -265,16 +287,22 @@ def route_after_gate(state: PitchState) -> str:
 
 
 def route_after_tools(state: PitchState) -> str:
-    """Skip the post-tool reply when a pitch shortlist was saved."""
+    """End after browse; wait after a saved pitch shortlist; otherwise let the agent reply."""
     if state.get("awaiting_selection"):
         return "maybe_wait"
+    for message in reversed(state.get("messages") or []):
+        if isinstance(message, ToolMessage):
+            name = getattr(message, "name", None) or ""
+            if name == "browse_studies":
+                return END
+            break
     return "agent"
 
 
 def maybe_wait(state: PitchState) -> dict[str, Any]:
     if not state.get("awaiting_selection"):
         return {}
-    # Resume value is the list of selected study id strings from PUT /selection.
+    # Resume value is the list of selected study id strings from the client.
     selected = interrupt({"pitch_id": state["pitch_id"]})
     ids = [str(item) for item in selected] if isinstance(selected, list) else []
     return {
@@ -289,8 +317,8 @@ def route_after_wait(state: PitchState) -> str:
     return END
 
 
-def generate(state: PitchState) -> dict[str, Any]:
-    pitch_id = UUID(state["pitch_id"])
+def generate(state: PitchState, config: RunnableConfig) -> dict[str, Any]:
+    pitch_id = UUID(_resolve_pitch_id(state, config))
     with get_sync_session() as session:
         pitch = session.get(Pitch, pitch_id)
         if pitch is None:
@@ -298,51 +326,8 @@ def generate(state: PitchState) -> dict[str, Any]:
         user_id = pitch.created_by
     with usage_scope(feature="pitch_generate", pitch_id=pitch_id):
         result = write_generated_pitch(pitch_id=pitch_id, user_id=user_id)
-    return {"generated_message": result["message"]}
+    return {"pitch_id": str(pitch_id), "generated_message": result["message"]}
 
 
-def _persist_state_message(pitch_id: UUID, message: BaseMessage) -> None:
-    role, body = _role_and_body(message)
-    if not body:
-        return
-    with get_sync_session() as session:
-        session.add(PitchMessage(pitch_id=pitch_id, role=role, body=body))
-        pitch = session.get(Pitch, pitch_id)
-        if pitch is not None:
-            pitch.updated_at = utcnow()
-            session.add(pitch)
-        session.commit()
-
-
-def _role_and_body(message: BaseMessage) -> tuple[str, str]:
-    if isinstance(message, HumanMessage):
-        return "user", _as_text(message.content)
-    if isinstance(message, ToolMessage):
-        name = getattr(message, "name", None) or "tool"
-        text = _as_text(message.content)
-        return "tool", f"{name}: {text}" if text else name
-    if isinstance(message, AIMessage):
-        parts: list[str] = []
-        text = _as_text(message.content)
-        if text:
-            parts.append(text)
-        if message.tool_calls:
-            parts.append(json.dumps({"tool_calls": message.tool_calls}, default=str))
-        return "assistant", "\n".join(parts).strip()
-    return "assistant", _as_text(getattr(message, "content", ""))
-
-
-def _as_text(content: object) -> str:
-    if isinstance(content, str):
-        return content.strip()
-    if isinstance(content, list):
-        chunks: list[str] = []
-        for item in content:
-            if isinstance(item, str):
-                chunks.append(item)
-            elif isinstance(item, dict) and item.get("type") == "text":
-                chunks.append(str(item.get("text") or ""))
-        return "".join(chunks).strip()
-    if content is None:
-        return ""
-    return str(content).strip()
+# Aegra imports this without opening AsyncPostgresSaver. Persistence is attached by Aegra.
+graph = compile_graph()

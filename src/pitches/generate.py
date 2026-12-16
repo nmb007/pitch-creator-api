@@ -17,7 +17,6 @@ from src.pitches.models import (
     Pitch,
     PitchInput,
     PitchMatch,
-    PitchMessage,
     PitchPage,
     PitchRevision,
 )
@@ -174,7 +173,6 @@ def append_page_revision(
     body: str,
     source: str,
     bump_updated_at: bool = True,
-    assistant_message: str | None = None,
 ) -> None:
     """Append a pitch_revisions row and a new pitch_pages row."""
     clean_title = title.strip()[:200] or "Pitch"
@@ -201,8 +199,6 @@ def append_page_revision(
                 prospect_logo_storage_key=logo_key,
             )
         )
-        if assistant_message:
-            session.add(PitchMessage(pitch_id=pitch_id, role="assistant", body=assistant_message))
         if bump_updated_at:
             pitch.updated_at = utcnow()
             session.add(pitch)
@@ -228,7 +224,6 @@ def write_generated_pitch(*, pitch_id: UUID, user_id: UUID) -> dict[str, str]:
         body=body,
         source="generate",
         bump_updated_at=True,
-        assistant_message=message,
     )
     return {"title": title, "url": url, "message": message}
 
