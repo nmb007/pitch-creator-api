@@ -12,6 +12,27 @@ Main packages under `src/`:
 - `slack` — Slack Bolt webhook and Block Kit shortlists
 - `costs` — model usage recording
 
+## Tech stack
+
+Runtime and infra: Python 3.14 (`uv`), Docker Compose, Postgres 17 (`pgvector`), Redis 7.
+
+| Layer | Essentials |
+| --- | --- |
+| HTTP API | FastAPI, Pydantic Settings, PyJWT, pwdlib (Argon2) |
+| Data | SQLModel / SQLAlchemy (async), Alembic, psycopg, pgvector |
+| Jobs | Celery + Redis |
+| Agents / LLM | LangGraph, LangChain, `langchain-openai`, Aegra (`aegra-cli`), FastEmbed; optional local models via `llama-cpp-python` |
+| Decks | Docling (PPTX), python-pptx / pypdf / python-docx / openpyxl |
+| Slack | Slack Bolt |
+| Quality | Ruff, pytest |
+
+Clients (separate apps, same product):
+
+| Client | Essentials |
+| --- | --- |
+| Web | Next.js 16, React 19, TypeScript, Tailwind 4, shadcn, TanStack Query, openapi-fetch, `@langchain/react` (`useStream`) for Aegra chat |
+| Slack | Bolt webhook + Block Kit (in this API) |
+
 ## How to run it
 
 One image from `Dockerfile`. Compose starts Postgres, Redis, the API on port 8000, the Celery worker, and Aegra on port 2026 (`watchfiles` + `aegra serve` locally so `./src` edits reload).
