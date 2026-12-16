@@ -5,19 +5,19 @@ from __future__ import annotations
 import json
 import logging
 from contextvars import ContextVar
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
-from langchain_core.tools import tool
+from langchain_core.runnables import RunnableConfig
+from langchain_core.tools import InjectedToolArg, tool
 from sqlalchemy import text
 from sqlmodel import delete
 
 from src.config import settings
-from src.costs.record import record_model_usage, tokens_from_message
 from src.costs.scope import usage_scope
 from src.database import get_sync_session
 from src.embeddings import embed_texts
-from src.llm import chat_model, model_name_for
+from src.llm import complete_json, model_name_for
 from src.pitches.grounding import ground_reason
 from src.pitches.models import PitchMatch
 from src.pitches.query_expand import expand_search_query
@@ -38,9 +38,21 @@ logger = logging.getLogger(__name__)
 
 MIN_QUERY_CHARS = 8
 
+# Kept for tests that still set it. Prefer pitch_id_from_config in tools.
 current_pitch_id: ContextVar[str] = ContextVar("current_pitch_id")
 # A dict so the tool thread can flip it. ContextVar.set inside that thread is discarded.
 awaiting_selection: ContextVar[dict[str, bool]] = ContextVar("awaiting_selection")
+
+
+def pitch_id_from_config(config: RunnableConfig | None = None) -> UUID:
+    if config:
+        thread_id = (config.get("configurable") or {}).get("thread_id")
+        if thread_id:
+            return UUID(str(thread_id))
+    try:
+        return UUID(current_pitch_id.get())
+    except LookupError as exc:
+        raise RuntimeError("pitch thread_id is missing from the run config") from exc
 
 
 def _mark_awaiting_selection(ready: bool) -> None:
@@ -93,7 +105,7 @@ _BROWSE_DESCRIPTION = f"""Find Arbisoft case studies matching a topic or capabil
 
 {SEARCH_QUERY_RULES.strip()}
 
-Results include winning passage chunks. Base every claim on those chunks."""
+Each study includes a grounded why_matched sentence. The app shows those cards."""
 
 _RECOMMEND_DESCRIPTION = f"""Recommend the best case studies for a prospect brief or RFP-style pitch request.
 
@@ -103,24 +115,32 @@ brief (required): the user's message unchanged, including any real constraints.
 Do not shorten brief. Do not use brief as the search string. Retrieval uses
 search_query only; brief is for explaining why each study fits.
 
-Results include winning passage chunks. Base every claim on those chunks."""
+The app shows the shortlist. Stop after this tool call."""
 
 
 @tool(description=_BROWSE_DESCRIPTION)
-def browse_studies(search_query: str) -> str:
+def browse_studies(
+    search_query: str,
+    config: Annotated[RunnableConfig, InjectedToolArg],
+) -> str:
     """Find Arbisoft case studies matching a topic or capability."""
     cleaned = search_query.strip()
     if len(cleaned) < MIN_QUERY_CHARS:
         return json.dumps({"ok": False, "error": "Query too short", "studies": []})
-    with usage_scope(feature="browse_studies"):
+    pitch_id = pitch_id_from_config(config)
+    with usage_scope(feature="browse_studies", pitch_id=pitch_id):
         shortlist = _retrieve(cleaned)
-    rows = _study_rows(shortlist)
+        rows = _browse_rows(cleaned, shortlist, str(pitch_id))
     _mark_awaiting_selection(False)
     return json.dumps({"ok": True, "mode": "browse", "study_count": len(rows), "studies": rows})
 
 
 @tool(description=_RECOMMEND_DESCRIPTION)
-def recommend_pitch_studies(search_query: str, brief: str) -> str:
+def recommend_pitch_studies(
+    search_query: str,
+    brief: str,
+    config: Annotated[RunnableConfig, InjectedToolArg],
+) -> str:
     """Recommend the best case studies for a prospect brief or RFP-style pitch request."""
     cleaned_query = search_query.strip()
     cleaned_brief = brief.strip()
@@ -128,7 +148,7 @@ def recommend_pitch_studies(search_query: str, brief: str) -> str:
         return json.dumps({"ok": False, "error": "Query too short", "studies": []})
     if len(cleaned_brief) < MIN_QUERY_CHARS:
         return json.dumps({"ok": False, "error": "Brief too short", "studies": []})
-    pitch_id = UUID(current_pitch_id.get())
+    pitch_id = pitch_id_from_config(config)
     with usage_scope(feature="recommend_pitch_studies", pitch_id=pitch_id):
         shortlist = _retrieve(cleaned_query)
         rows = _persist_matches(pitch_id, cleaned_brief, shortlist)
@@ -263,6 +283,29 @@ def _retrieve(query: str) -> list[dict[str, Any]]:
         )
 
 
+def _browse_rows(
+    query: str,
+    shortlist: list[dict[str, Any]],
+    pitch_id: str,
+) -> list[dict[str, Any]]:
+    """Build browse studies with why_matched; omit chunks from the returned JSON."""
+    rows: list[dict[str, Any]] = []
+    for rank, item in enumerate(shortlist, start=1):
+        chunks = list(item["chunks"])
+        quote = "\n\n".join(chunk["text"] for chunk in chunks).strip()
+        drafted = _draft_reason(query, item["title"], quote, pitch_id)
+        rows.append(
+            {
+                "rank": rank,
+                "study_id": item["study_id"],
+                "category": item["category"],
+                "title": item["title"],
+                "why_matched": ground_reason(drafted, quote) or _fallback(quote),
+            }
+        )
+    return rows
+
+
 def _study_rows(shortlist: list[dict[str, Any]]) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for rank, item in enumerate(shortlist, start=1):
@@ -315,50 +358,56 @@ def _persist_matches(
         return rows
 
 
+_DRAFT_REASON_SCHEMA: dict[str, Any] = {
+    "title": "DraftStudyReason",
+    "type": "object",
+    "properties": {
+        "why_matched": {
+            "type": "string",
+            "description": "One or two sentences grounded only in the passages",
+        },
+    },
+    "required": ["why_matched"],
+    "additionalProperties": False,
+}
+
+_DRAFT_REASON_SYSTEM = (
+    "Explain why this case study might fit the prospect. "
+    "Use only facts that appear in the passages. One or two sentences. "
+    'Reply with JSON only: {"why_matched":"<text>"}.'
+)
+
+
 def _draft_reason(prospect: str, title: str, quote: str, pitch_id: str) -> str:
     if not quote:
         return ""
     if not settings.OPENAI_API_KEY:
         return _fallback(quote)
-    prompt = (
-        "Explain why this case study might fit the prospect. "
-        "Use only facts that appear in the passages. One or two sentences.\n\n"
+    user = (
         f"Prospect:\n{prospect[:4000]}\n\n"
         f"Study: {title}\n\n"
         f"Passages:\n{quote[:6000]}"
     )
     try:
         with usage_scope(feature="draft_reason", pitch_id=UUID(pitch_id)):
-            reply = chat_model().invoke(
-                prompt,
-                config={
-                    "metadata": {
-                        "pitch_id": pitch_id,
-                        "model": settings.GROQ_MODEL,
-                        "feature": "draft_reason",
-                        "ls_provider": "openai",
-                        "ls_model_name": model_name_for("pitch"),
-                    },
-                    "tags": [pitch_id, settings.GROQ_MODEL, "draft_reason"],
-                    "run_name": "draft_reason",
+            payload = complete_json(
+                system=_DRAFT_REASON_SYSTEM,
+                user=user,
+                schema=_DRAFT_REASON_SCHEMA,
+                role="pitch",
+                tags=[pitch_id, model_name_for("pitch"), "draft_reason"],
+                metadata={
+                    "pitch_id": pitch_id,
+                    "model": model_name_for("pitch"),
+                    "feature": "draft_reason",
                 },
-            )
-            prompt_tokens, completion_tokens = tokens_from_message(reply)
-            record_model_usage(
-                call_name="draft_reason",
-                provider="openai",
-                model=model_name_for("pitch"),
-                prompt_tokens=prompt_tokens,
-                completion_tokens=completion_tokens,
-                cost_basis="tokens",
+                run_name="draft_reason",
             )
     except Exception:
-        logger.exception("Groq reason failed for pitch %s", pitch_id)
+        logger.exception("Draft reason failed for pitch %s", pitch_id)
         return _fallback(quote)
-    content = reply.content
-    if isinstance(content, str):
-        return content.strip()
-    return str(content).strip()
+    text = str(payload.get("why_matched") or "").strip()
+    return text or _fallback(quote)
 
 
 def _fallback(quote: str) -> str:

@@ -211,7 +211,11 @@ async def _run_turn(
                 client, channel=channel, thread_ts=thread_ts, text=STATUS_WORKING
             )
             try:
-                reply, needs_shortlist = await slack_service.run_opening_turn(pitch_id=pitch.id)
+                reply, needs_shortlist = await slack_service.run_opening_turn(
+                    pitch_id=pitch.id,
+                    user_id=user.id,
+                    email=user.username,
+                )
             except ConflictError:
                 await _replace_message(
                     client,
@@ -256,7 +260,10 @@ async def _run_turn(
         )
         try:
             reply, needs_shortlist = await slack_service.run_follow_up(
-                pitch_id=pitch_id, user_id=owner_id, message=text
+                pitch_id=pitch_id,
+                user_id=owner_id,
+                email=user.username,
+                message=text,
             )
         except ConflictError:
             await _replace_message(
@@ -384,7 +391,10 @@ async def _run_generate(*, body: dict[str, Any], client: Any) -> None:
     )
     try:
         reply = await slack_service.run_generate(
-            pitch_id=pitch_id, user_id=owner_id, study_ids=study_ids
+            pitch_id=pitch_id,
+            user_id=owner_id,
+            email=user.username,
+            study_ids=study_ids,
         )
     except Exception as exc:
         logger.exception("Generate failed for pitch %s", pitch_id)
