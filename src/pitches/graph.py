@@ -94,7 +94,6 @@ class PitchState(TypedDict, total=False):
     messages: Annotated[list[BaseMessage], add_messages]
     awaiting_selection: bool
     selected_study_ids: list[str]
-    generated_message: str
 
 
 def _resolve_pitch_id(state: PitchState, config: RunnableConfig | None = None) -> str:
@@ -326,7 +325,11 @@ def generate(state: PitchState, config: RunnableConfig) -> dict[str, Any]:
         user_id = pitch.created_by
     with usage_scope(feature="pitch_generate", pitch_id=pitch_id):
         result = write_generated_pitch(pitch_id=pitch_id, user_id=user_id)
-    return {"pitch_id": str(pitch_id), "generated_message": result["message"]}
+    # Persist into thread history so web chat and Slack both see the ready reply.
+    return {
+        "pitch_id": str(pitch_id),
+        "messages": [AIMessage(content=result["message"])],
+    }
 
 
 # Aegra imports this without opening AsyncPostgresSaver. Persistence is attached by Aegra.

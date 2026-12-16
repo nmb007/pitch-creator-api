@@ -68,13 +68,9 @@ Do not invent clients, metrics, technologies, or outcomes.
 Do not list study titles in the pitch fields; the app lists studies separately.
 Keep the tone professional and concrete.
 
-Fill every field:
-- title: short page title
-- hook: 1–2 sentences linking the prospect brief to a concrete need
-- what_we_will_do: how Arbisoft would approach or solve that need
-- proof: 2–4 short bullets grounded in study outcomes, tech, or domain
-- why_arbisoft: brief capability close
-- next_step: one optional ask, or empty string"""
+This is a structured JSON draft only. Do not call tools. Do not emit tool names,
+tool arguments, search_query, or a {"name","arguments"} object. Fill every
+required key in the schema."""
 
 
 def view_url(pitch_id: UUID) -> str:
@@ -264,7 +260,11 @@ def _draft_pitch(*, pitch_id: UUID, brief: str, studies: list[dict[str, str]]) -
         return {"title": "Pitch", "body": ""}
     if not settings.OPENAI_API_KEY:
         return {"title": "Pitch", "body": _fallback_body(studies)}
-    parts = [f"Prospect brief:\n{brief[:6000]}\n", "Selected case studies:"]
+    parts = [
+        "Write the pitch JSON fields from this material. Do not call tools.\n",
+        f"Prospect brief:\n{brief[:6000]}\n",
+        "Selected case studies:",
+    ]
     for index, study in enumerate(studies, start=1):
         block = (
             f"\n{index}. {study['title']} ({study['section']})\n"

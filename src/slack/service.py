@@ -363,9 +363,6 @@ def _reply_from_result(result: dict[str, Any], pitch_id: UUID) -> tuple[str, boo
     browse = _browse_list_text(messages)
     if browse:
         return browse, False
-    generated = str((values or {}).get("generated_message") or "").strip()
-    if generated:
-        return generated, False
     text = _assistant_text(messages)
     needs_shortlist = awaiting_selection(pitch_id)
     return text, needs_shortlist
