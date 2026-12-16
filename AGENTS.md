@@ -82,9 +82,9 @@ flowchart LR
   browser --> api[ProductAPI]
   slack[SlackBot] --> aegra
   aegra --> pitchGraph[PitchGraph]
-  pitchGraph --> productDb[ProductPostgres]
-  aegra --> aegraDb[AegraPostgres]
-  aegra --> redis[Redis]
+  pitchGraph --> productDb[(ProductPostgres)]
+  aegra --> aegraDb[(AegraPostgres)]
+  aegra --> redis[(Redis)]
 ```
 
 New chat: `POST /v1/pitches` saves the pitch and creates an empty Aegra thread, then the web app opens `useStream` with that thread id and calls `stream.submit`. Generate: `PUT /selection` marks matches, then `useStream` resumes the interrupt. Slack mints a JWT for the resolved user and runs Aegra with the Python SDK.
