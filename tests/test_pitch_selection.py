@@ -140,7 +140,7 @@ async def test_unknown_study_id_is_rejected(client) -> None:  # noqa: ANN001
     assert response.status_code == 404
 
 
-async def test_selection_streams_view_link_and_writes_page(
+async def test_selection_marks_then_generate_writes_page(
     client,  # noqa: ANN001
     monkeypatch,  # noqa: ANN001
 ) -> None:
@@ -165,15 +165,10 @@ async def test_selection_streams_view_link_and_writes_page(
         json={"study_ids": [str(study_ids[0])]},
     )
     assert response.status_code == 200
-    events = _parse_sse(response.text)
-    names = [name for name, _payload in events]
-    assert "status" in names
-    assert "assistant.delta" in names
-    assert "assistant.message" in names
-    assert "done" in names
-    joined = " ".join(payload for _name, payload in events)
-    assert "/pitch/view?id=" in joined
-    assert str(pitch_id) in joined
+    assert response.json()["study_ids"] == [str(study_ids[0])]
+    result = generate_mod.write_generated_pitch(pitch_id=pitch_id, user_id=user.id)
+    assert "/pitch/view?id=" in result["message"]
+    assert str(pitch_id) in result["url"]
 
     page = await client.get(
         f"/v1/pitches/{pitch_id}/page",
@@ -247,6 +242,7 @@ async def test_second_selection_is_conflict(client, monkeypatch) -> None:  # noq
         json={"study_ids": [str(study_ids[0])]},
     )
     assert first.status_code == 200
+    generate_mod.write_generated_pitch(pitch_id=pitch_id, user_id=user.id)
     second = await client.put(
         f"/v1/pitches/{pitch_id}/selection",
         headers={"Authorization": f"Bearer {token}"},
@@ -316,6 +312,7 @@ async def test_patch_page_creates_new_revision(client, monkeypatch) -> None:  # 
         json={"study_ids": [str(study_ids[0])]},
     )
     assert created.status_code == 200
+    generate_mod.write_generated_pitch(pitch_id=pitch_id, user_id=user.id)
 
     patched = await client.patch(
         f"/v1/pitches/{pitch_id}/page",
@@ -369,6 +366,7 @@ async def test_delete_page_study_deselects_without_rewrite(client, monkeypatch) 
         json={"study_ids": [str(study_ids[0]), str(study_ids[1])]},
     )
     assert created.status_code == 200
+    generate_mod.write_generated_pitch(pitch_id=pitch_id, user_id=user.id)
 
     deleted = await client.delete(
         f"/v1/pitches/{pitch_id}/page/studies/{study_ids[0]}",
@@ -421,6 +419,7 @@ async def test_delete_page_study_rewrite_creates_revision(client, monkeypatch) -
         json={"study_ids": [str(study_ids[0]), str(study_ids[1])]},
     )
     assert created.status_code == 200
+    generate_mod.write_generated_pitch(pitch_id=pitch_id, user_id=user.id)
 
     deleted = await client.delete(
         f"/v1/pitches/{pitch_id}/page/studies/{study_ids[0]}",
@@ -483,6 +482,7 @@ async def test_page_falls_back_to_raw_text_when_sections_empty(
         json={"study_ids": [str(study_ids[0])]},
     )
     assert response.status_code == 200
+    generate_mod.write_generated_pitch(pitch_id=pitch_id, user_id=user.id)
     page = await client.get(
         f"/v1/pitches/{pitch_id}/page",
         headers={"Authorization": f"Bearer {token}"},

@@ -14,7 +14,8 @@ from sqlmodel import Session, SQLModel, create_engine
 
 os.environ["ENVIRONMENT"] = "test"
 os.environ["AUTH_JWT_SECRET"] = "test-secret-at-least-32-characters-long"
-os.environ["DATABASE_URL"] = "postgresql+psycopg://postgres:postgres@localhost:5433/pitch"
+os.environ["PITCH_DATABASE_URL"] = "postgresql+psycopg://postgres:postgres@localhost:5433/pitch"
+os.environ.setdefault("REDIS_URL", "redis://localhost:6380/1")
 os.environ["CELERY_BROKER_URL"] = "memory://"
 os.environ["STORAGE_DIR"] = "storage"
 os.environ["CORS_ALLOW_ORIGINS"] = "http://localhost:3000"
@@ -122,7 +123,11 @@ def _stub_side_effects(monkeypatch: pytest.MonkeyPatch) -> None:
     def fake_enqueue(deck_id) -> None:  # noqa: ANN001
         del deck_id
 
+    async def fake_aegra_thread(**_kwargs) -> None:  # noqa: ANN003
+        return None
+
     monkeypatch.setattr(deck_service, "enqueue_ingest", fake_enqueue)
+    monkeypatch.setattr(pitch_service, "create_aegra_thread", fake_aegra_thread)
 
 
 @pytest.fixture(autouse=True)

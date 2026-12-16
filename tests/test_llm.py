@@ -19,6 +19,11 @@ class _Structured:
         self.results = results
         self.messages: list[object] = []
         self.configs: list[object] = []
+        self.bound_configs: list[object] = []
+
+    def with_config(self, config: object = None, **_kwargs: object) -> "_Structured":
+        self.bound_configs.append(config)
+        return self
 
     def invoke(self, messages: object, config: object = None, **_kwargs: object) -> object:
         self.messages.append(messages)
@@ -200,7 +205,7 @@ def test_passes_langsmith_tags_and_metadata(
     assert payload == REPLY
     first, second = model.structured.configs
     assert first["run_name"] == "outline slides 11–12"
-    assert first["tags"] == ["deck_ingest", "outline"]
+    assert first["tags"] == ["deck_ingest", "outline", "nostream"]
     assert first["metadata"]["pipeline"] == "deck_ingest"
     assert first["metadata"]["deck_id"] == "abc"
     assert first["metadata"]["attempt"] == 1
@@ -208,3 +213,24 @@ def test_passes_langsmith_tags_and_metadata(
     assert first["metadata"]["ls_model_name"] == settings.STRUCTURE_LLM_MODEL
     assert second["metadata"]["attempt"] == 2
     assert "retry" in second["tags"]
+    assert "nostream" in second["tags"]
+    assert model.structured.bound_configs == [{"tags": ["nostream"]}]
+
+
+def test_nostream_false_skips_stream_omission_tag(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = _patch_model(monkeypatch, [REPLY])
+
+    payload = complete_json(
+        system="sys",
+        user="user",
+        schema=SCHEMA,
+        role="structure",
+        tags=["visible"],
+        nostream=False,
+    )
+
+    assert payload == REPLY
+    assert model.structured.bound_configs == []
+    assert model.structured.configs[0]["tags"] == ["visible"]
