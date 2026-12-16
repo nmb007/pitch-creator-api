@@ -263,63 +263,132 @@ def disable_generate_button(blocks: list[dict[str, Any]]) -> list[dict[str, Any]
     return updated
 
 
-async def collect_sse_text(chunks) -> tuple[str, bool, list[dict]]:  # noqa: ANN001
-    """Drain an SSE async iterator into assistant text + matches flag."""
-    assistant = ""
-    deltas: list[str] = []
-    has_matches = False
-    interrupted = False
-    async for chunk in chunks:
-        if not chunk.startswith("event:"):
+def _message_content(message: Any) -> tuple[str, str]:
+    if isinstance(message, dict):
+        content = message.get("content")
+        name = message.get("name") or ""
+    else:
+        content = getattr(message, "content", None)
+        name = getattr(message, "name", None) or ""
+    if isinstance(content, str):
+        text = content
+    elif isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict) and item.get("type") == "text":
+                parts.append(str(item.get("text") or ""))
+        text = "".join(parts)
+    else:
+        text = str(content or "")
+    return text, str(name)
+
+
+def _browse_list_text(messages: list[Any]) -> str | None:
+    for message in reversed(messages or []):
+        text, name = _message_content(message)
+        role = ""
+        if isinstance(message, dict):
+            role = str(message.get("type") or message.get("role") or "")
+        else:
+            role = message.__class__.__name__
+        is_tool = "tool" in role.lower() or name == "browse_studies"
+        if not is_tool and name != "browse_studies":
             continue
-        lines = chunk.strip().split("\n")
-        event = ""
-        data_raw = ""
-        for line in lines:
-            if line.startswith("event:"):
-                event = line[6:].strip()
-            elif line.startswith("data:"):
-                data_raw = line[5:].strip()
-        if not event or not data_raw:
+        if name and name != "browse_studies" and "browse_studies" not in text:
             continue
+        payload_raw = text
+        if payload_raw.startswith("browse_studies:"):
+            payload_raw = payload_raw.split(":", 1)[1].strip()
         try:
-            data = json.loads(data_raw)
+            payload = json.loads(payload_raw)
         except json.JSONDecodeError:
             continue
-        if event == "assistant.delta":
-            deltas.append(str(data.get("text") or ""))
-        elif event == "assistant.message":
-            assistant = str(data.get("body") or "")
-        elif event == "matches":
-            has_matches = bool(data.get("items"))
-        elif event == "interrupted":
-            interrupted = True
-        elif event == "error":
-            raise RuntimeError(str(data.get("detail") or TURN_FAILED))
-    text = assistant.strip() or "".join(deltas).strip()
-    return text, has_matches or interrupted, []
+        if not isinstance(payload, dict) or payload.get("mode") != "browse":
+            continue
+        studies = payload.get("studies") or []
+        if not studies:
+            return "No matching studies found."
+        lines = ["*Browse results*"]
+        for study in studies:
+            rank = study.get("rank", "")
+            category = (study.get("category") or "").strip()
+            title = (study.get("title") or "Untitled").strip()
+            why = (study.get("why_matched") or "").strip()
+            header = f"{rank}. *{title}*"
+            if category:
+                header = f"{header} _{category}_"
+            lines.append(header)
+            if why:
+                lines.append(why)
+        return "\n".join(lines)
+    return None
 
 
-async def run_opening_turn(*, pitch_id: UUID) -> tuple[str, bool]:
-    opening = pitch_service.materialize_opening_turn(pitch_id)
-    text, has_matches, _ = await collect_sse_text(
-        pitch_service.stream_turn(pitch_id=pitch_id, turn_text=opening.body, emit_ready=True)
+def _assistant_text(messages: list[Any]) -> str:
+    for message in reversed(messages or []):
+        if isinstance(message, dict):
+            role = str(message.get("type") or message.get("role") or "")
+            if role in {"tool", "ToolMessage", "human", "HumanMessage", "user"}:
+                continue
+            if "tool" in role.lower() and "ai" not in role.lower():
+                continue
+        elif message.__class__.__name__ in {"ToolMessage", "HumanMessage"}:
+            continue
+        text, _name = _message_content(message)
+        if text.strip():
+            return text.strip()
+    return ""
+
+
+def _reply_from_result(result: dict[str, Any], pitch_id: UUID) -> tuple[str, bool]:
+    values = result.get("values") if isinstance(result.get("values"), dict) else result
+    messages = list((values or {}).get("messages") or [])
+    browse = _browse_list_text(messages)
+    if browse:
+        return browse, False
+    generated = str((values or {}).get("generated_message") or "").strip()
+    if generated:
+        return generated, False
+    text = _assistant_text(messages)
+    needs_shortlist = awaiting_selection(pitch_id)
+    return text, needs_shortlist
+
+
+async def run_opening_turn(*, pitch_id: UUID, user_id: UUID, email: str) -> tuple[str, bool]:
+    from src.aegra_client import create_thread, run_turn
+
+    await create_thread(user_id=user_id, email=email, pitch_id=pitch_id)
+    opening = pitch_service.opening_turn_text(pitch_id)
+    result = await run_turn(user_id=user_id, email=email, pitch_id=pitch_id, text=opening)
+    return _reply_from_result(result, pitch_id)
+
+
+async def run_follow_up(
+    *, pitch_id: UUID, user_id: UUID, email: str, message: str
+) -> tuple[str, bool]:
+    from src.aegra_client import run_turn
+
+    result = await run_turn(user_id=user_id, email=email, pitch_id=pitch_id, text=message)
+    return _reply_from_result(result, pitch_id)
+
+
+async def run_generate(
+    *, pitch_id: UUID, user_id: UUID, email: str, study_ids: list[UUID]
+) -> str:
+    from src.aegra_client import resume_selection
+
+    selected = pitch_service.apply_selection(
+        pitch_id=pitch_id, user_id=user_id, study_ids=study_ids
     )
-    return text, has_matches or awaiting_selection(pitch_id)
-
-
-async def run_follow_up(*, pitch_id: UUID, user_id: UUID, message: str) -> tuple[str, bool]:
-    row = pitch_service.append_user_message(pitch_id=pitch_id, user_id=user_id, message=message)
-    text, has_matches, _ = await collect_sse_text(
-        pitch_service.stream_turn(pitch_id=pitch_id, turn_text=row.body, emit_ready=False)
+    result = await resume_selection(
+        user_id=user_id,
+        email=email,
+        pitch_id=pitch_id,
+        study_ids=selected,
     )
-    return text, has_matches or awaiting_selection(pitch_id)
-
-
-async def run_generate(*, pitch_id: UUID, user_id: UUID, study_ids: list[UUID]) -> str:
-    text, _, _ = await collect_sse_text(
-        pitch_service.stream_selection(pitch_id=pitch_id, user_id=user_id, study_ids=study_ids)
-    )
+    text, _ = _reply_from_result(result, pitch_id)
     if text.strip():
         return text
     return f"Pitch ready: {view_url(pitch_id)}"

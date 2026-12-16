@@ -306,21 +306,6 @@ def _browse_rows(
     return rows
 
 
-def _study_rows(shortlist: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    for rank, item in enumerate(shortlist, start=1):
-        rows.append(
-            {
-                "rank": rank,
-                "study_id": item["study_id"],
-                "category": item["category"],
-                "title": item["title"],
-                "chunks": list(item["chunks"]),
-            }
-        )
-    return rows
-
-
 def _persist_matches(
     pitch_id: UUID,
     query: str,
