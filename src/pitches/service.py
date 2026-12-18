@@ -402,6 +402,8 @@ def _latest_page(session, pitch_id: UUID) -> PitchPage | None:  # noqa: ANN001
 
 
 def _selected_study_details(session, pitch_id: UUID) -> list[dict]:  # noqa: ANN001
+    from src.studies.service import version_sections
+
     studies = []
     for match, study, version in session.exec(
         select(PitchMatch, Study, StudyVersion)
@@ -411,26 +413,13 @@ def _selected_study_details(session, pitch_id: UUID) -> list[dict]:  # noqa: ANN
         .where(PitchMatch.selected.is_(True))
         .order_by(PitchMatch.rank)
     ).all():
-        background = (version.background or "").strip()
-        challenge = (version.challenge or "").strip()
-        approach = (version.approach or "").strip()
-        solution = (version.solution or "").strip()
-        outcome = (version.outcome or "").strip()
-        tech_stack = (version.tech_stack or "").strip()
-        has_structured = any((background, challenge, approach, solution, outcome, tech_stack))
         studies.append(
             {
                 "study_id": study.id,
                 "rank": match.rank,
                 "section": study.section,
                 "title": study.title,
-                "background": background,
-                "challenge": challenge,
-                "approach": approach,
-                "solution": solution,
-                "outcome": outcome,
-                "tech_stack": tech_stack,
-                "raw_text": "" if has_structured else (version.raw_text or "").strip(),
+                **version_sections(version),
             }
         )
     return studies

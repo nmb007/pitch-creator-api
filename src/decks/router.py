@@ -8,7 +8,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile, status
 
 from src.decks import service as deck_service
 from src.decks.dependencies import CurrentUserDep
-from src.decks.schemas import DeckResponse, StudyResponse
+from src.decks.schemas import DeckResponse
 from src.exceptions import NotFoundError
 from src.schemas import NOT_AUTHENTICATED_RESPONSE, error_responses
 
@@ -70,19 +70,3 @@ async def get_deck(deck_id: UUID, user: CurrentUserDep) -> DeckResponse:
         studies_updated=updated,
         studies_hidden=hidden,
     )
-
-
-@router.get("/studies", summary="Active studies")
-async def list_studies(user: CurrentUserDep) -> list[StudyResponse]:
-    del user
-    studies = await asyncify(deck_service.list_active_studies)()
-    return [
-        StudyResponse(
-            id=study.id,
-            section=study.section,
-            title=study.title,
-            client_name=study.client_name,
-            status=study.status,
-        )
-        for study in studies
-    ]

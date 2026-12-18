@@ -82,6 +82,7 @@ from src.pitches import generate as pitch_generate  # noqa: E402
 from src.pitches import graph as pitch_graph  # noqa: E402
 from src.pitches import service as pitch_service  # noqa: E402
 from src.pitches import tools as pitch_tools  # noqa: E402
+from src.studies import service as study_service  # noqa: E402
 
 del real_get_sync_session
 
@@ -107,6 +108,7 @@ def _sync_db(monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
 
     monkeypatch.setattr(auth_service, "get_sync_session", get_session)
     monkeypatch.setattr(deck_service, "get_sync_session", get_session)
+    monkeypatch.setattr(study_service, "get_sync_session", get_session)
     monkeypatch.setattr(pitch_service, "get_sync_session", get_session)
     monkeypatch.setattr(pitch_graph, "get_sync_session", get_session)
     monkeypatch.setattr(pitch_generate, "get_sync_session", get_session)

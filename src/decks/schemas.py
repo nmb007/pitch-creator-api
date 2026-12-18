@@ -14,11 +14,3 @@ class DeckResponse(BaseModel):
     studies_added: int
     studies_updated: int
     studies_hidden: int
-
-
-class StudyResponse(BaseModel):
-    id: UUID
-    section: str
-    title: str
-    client_name: str | None
-    status: str

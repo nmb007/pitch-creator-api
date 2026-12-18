@@ -85,11 +85,9 @@ def deck_counts(deck_id: UUID) -> tuple[int, int, int]:
 
 
 def list_active_studies() -> list[Study]:
-    with get_sync_session() as session:
-        studies = list(session.exec(select(Study).where(Study.status == "active")).all())
-        for study in studies:
-            session.expunge(study)
-        return studies
+    from src.studies.service import list_active_studies as list_studies
+
+    return list_studies()
 
 
 def run_import(deck_id: UUID) -> None:

@@ -15,6 +15,7 @@ from src.embeddings import embed_texts
 from src.pitches.router import router as pitches_router
 from src.rerank import rerank_texts
 from src.slack.router import router as slack_router
+from src.studies.router import router as studies_router
 
 configure_tracing()
 
@@ -68,6 +69,7 @@ app.add_middleware(
 api_v1 = APIRouter(prefix="/v1")
 api_v1.include_router(auth_router)
 api_v1.include_router(decks_router)
+api_v1.include_router(studies_router)
 api_v1.include_router(pitches_router)
 app.include_router(api_v1)
 app.include_router(slack_router)
