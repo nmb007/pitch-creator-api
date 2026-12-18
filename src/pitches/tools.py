@@ -18,7 +18,6 @@ from src.costs.scope import usage_scope
 from src.database import get_sync_session
 from src.embeddings import embed_texts
 from src.llm import complete_json, model_name_for
-from src.pitches.grounding import ground_reason
 from src.pitches.models import PitchMatch
 from src.pitches.query_expand import expand_search_query
 from src.pitches.retrieval import (
@@ -302,7 +301,7 @@ def _browse_rows(
                 "study_id": item["study_id"],
                 "category": item["category"],
                 "title": item["title"],
-                "why_matched": ground_reason(drafted, quote) or _fallback(quote),
+                "why_matched": drafted,
                 "relevancy": relevancy,
             }
         )
@@ -321,7 +320,7 @@ def _persist_matches(
             chunks = list(item["chunks"])
             quote = "\n\n".join(chunk["text"] for chunk in chunks).strip()
             drafted, relevancy = _draft_reason(query, item["title"], quote, str(pitch_id))
-            reason = ground_reason(drafted, quote) or _fallback(quote)
+            reason = drafted
             session.add(
                 PitchMatch(
                     pitch_id=pitch_id,
