@@ -1,11 +1,10 @@
-"""Pitch HTTP routes: create/follow-up as SSE, plus hydrate endpoints."""
+"""Pitch HTTP routes."""
 
 from typing import Annotated
 from uuid import UUID
 
 from asyncer import asyncify
 from fastapi import APIRouter, HTTPException, Query, Request, status
-from fastapi.responses import StreamingResponse
 
 from src.exceptions import ConflictError, NotFoundError
 from src.pitches import service as pitch_service
@@ -18,9 +17,7 @@ from src.pitches.exceptions import (
 )
 from src.pitches.extract import ALLOWED_EXTENSIONS
 from src.pitches.schemas import (
-    FollowUpMessage,
     MatchResponse,
-    MessageResponse,
     PageResponse,
     PageStudyResponse,
     PageUpdateRequest,
@@ -37,20 +34,15 @@ _INPUT_ERRORS = error_responses(
         "Send a message or a file, not both",
     ),
 )
-_SSE_HEADERS = {
-    "Cache-Control": "no-cache",
-    "Connection": "keep-alive",
-    "X-Accel-Buffering": "no",
-}
 
 
 @router.post(
     "",
     status_code=status.HTTP_201_CREATED,
-    summary="Start a pitch thread and stream the first assistant turn",
+    summary="Create a pitch and an Aegra chat thread",
     responses=_INPUT_ERRORS,
 )
-async def create_pitch(request: Request, user: CurrentUserDep) -> StreamingResponse:
+async def create_pitch(request: Request, user: CurrentUserDep) -> PitchResponse:
     message, file_name, data = await _one_input(request)
     try:
         if data is not None and file_name is not None:
@@ -64,7 +56,12 @@ async def create_pitch(request: Request, user: CurrentUserDep) -> StreamingRespo
                 user_id=user.id,
                 message=message or "",
             )
-        opening = await asyncify(pitch_service.materialize_opening_turn)(pitch.id)
+        await pitch_service.create_aegra_thread(
+            pitch_id=pitch.id,
+            user_id=user.id,
+            email=user.username,
+        )
+        opening_text = await asyncify(pitch_service.opening_turn_text)(pitch.id)
     except BothInputsError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -76,69 +73,7 @@ async def create_pitch(request: Request, user: CurrentUserDep) -> StreamingRespo
             detail="Send a message or a .txt, .pdf, or .docx file",
         ) from exc
 
-    async def events():
-        try:
-            async for chunk in pitch_service.stream_turn(
-                pitch_id=pitch.id,
-                turn_text=opening.body,
-                emit_ready=True,
-            ):
-                yield chunk
-        except ConflictError:
-            yield pitch_service.format_sse(
-                "error", {"detail": "A turn is already running for this pitch"}
-            )
-            yield pitch_service.format_sse("done", {})
-
-    return StreamingResponse(
-        events(),
-        media_type="text/event-stream",
-        status_code=status.HTTP_201_CREATED,
-        headers=_SSE_HEADERS,
-    )
-
-
-@router.post(
-    "/{pitch_id}/messages",
-    summary="Send a follow-up message and stream the assistant turn",
-    responses=_INPUT_ERRORS,
-)
-async def post_message(
-    pitch_id: UUID,
-    payload: FollowUpMessage,
-    user: CurrentUserDep,
-) -> StreamingResponse:
-    try:
-        row = await asyncify(pitch_service.append_user_message)(
-            pitch_id=pitch_id,
-            user_id=user.id,
-            message=payload.message,
-        )
-    except NotFoundError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Pitch not found"
-        ) from exc
-    except EmptyInputError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Send a message or a .txt, .pdf, or .docx file",
-        ) from exc
-
-    async def events():
-        try:
-            async for chunk in pitch_service.stream_turn(
-                pitch_id=pitch_id,
-                turn_text=row.body,
-                emit_ready=False,
-            ):
-                yield chunk
-        except ConflictError:
-            yield pitch_service.format_sse(
-                "error", {"detail": "A turn is already running for this pitch"}
-            )
-            yield pitch_service.format_sse("done", {})
-
-    return StreamingResponse(events(), media_type="text/event-stream", headers=_SSE_HEADERS)
+    return _pitch_response(pitch, opening_text=opening_text)
 
 
 @router.get("", summary="List pitches for the current user")
@@ -162,7 +97,7 @@ async def get_pitch(pitch_id: UUID, user: CurrentUserDep) -> PitchResponse:
 
 @router.put(
     "/{pitch_id}/selection",
-    summary="Select studies and stream the generated pitch link",
+    summary="Select studies for pitch generation",
     responses=error_responses(
         HTTP_404_NOT_FOUND=("Pitch or study not found", "Pitch not found"),
         HTTP_409_CONFLICT=(
@@ -179,10 +114,9 @@ async def put_selection(
     pitch_id: UUID,
     payload: SelectionRequest,
     user: CurrentUserDep,
-) -> StreamingResponse:
+) -> dict[str, list[str]]:
     try:
-        # Validate before opening the stream so empty/unknown ids stay JSON errors.
-        await asyncify(pitch_service.apply_selection)(
+        study_ids = await asyncify(pitch_service.apply_selection)(
             pitch_id=pitch_id,
             user_id=user.id,
             study_ids=payload.study_ids,
@@ -206,23 +140,7 @@ async def put_selection(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Pitch not found"
         ) from exc
-
-    async def events():
-        try:
-            # Selection already applied above; stream_selection re-applies safely.
-            async for chunk in pitch_service.stream_selection(
-                pitch_id=pitch_id,
-                user_id=user.id,
-                study_ids=payload.study_ids,
-            ):
-                yield chunk
-        except ConflictError:
-            yield pitch_service.format_sse(
-                "error", {"detail": "A turn is already running for this pitch"}
-            )
-            yield pitch_service.format_sse("done", {})
-
-    return StreamingResponse(events(), media_type="text/event-stream", headers=_SSE_HEADERS)
+    return {"study_ids": study_ids}
 
 
 @router.get("/{pitch_id}/page", summary="Latest generated pitch page")
@@ -320,22 +238,6 @@ async def get_matches(pitch_id: UUID, user: CurrentUserDep) -> list[MatchRespons
     return [MatchResponse(**row) for row in rows]
 
 
-@router.get("/{pitch_id}/messages", summary="Pitch chat")
-async def get_messages(pitch_id: UUID, user: CurrentUserDep) -> list[MessageResponse]:
-    try:
-        messages = await asyncify(pitch_service.list_messages)(pitch_id, user.id)
-    except NotFoundError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Pitch not found"
-        ) from exc
-    return [
-        MessageResponse(
-            id=message.id, role=message.role, body=message.body, created_at=message.created_at
-        )
-        for message in messages
-    ]
-
-
 async def _one_input(request: Request) -> tuple[str | None, str | None, bytes | None]:
     content_type = request.headers.get("content-type", "")
     if "application/json" in content_type:
@@ -387,6 +289,7 @@ def _pitch_response(  # noqa: ANN001
     *,
     has_matches: bool = False,
     has_page: bool = False,
+    opening_text: str | None = None,
 ) -> PitchResponse:
     return PitchResponse(
         id=pitch.id,
@@ -395,4 +298,5 @@ def _pitch_response(  # noqa: ANN001
         updated_at=pitch.updated_at,
         has_matches=has_matches,
         has_page=has_page,
+        opening_text=opening_text,
     )

@@ -66,11 +66,17 @@ def complete_json(
     tags: list[str] | None = None,
     metadata: dict[str, Any] | None = None,
     run_name: str | None = None,
+    nostream: bool = True,
 ) -> dict[str, Any]:
     """Run a JSON completion. Shape should match ``schema``.
 
     ``tags``, ``metadata``, and ``run_name`` are forwarded to LangSmith via
     LangChain invoke config. Retries add a ``retry`` tag and an ``attempt`` field.
+
+    When ``nostream`` is true (default), the call is tagged so LangGraph
+    ``messages`` mode (and useStream chat) does not treat the structured reply
+    as assistant prose. Pass ``nostream=False`` only if a caller intentionally
+    wants those tokens in the parent stream.
     """
     provider = provider_for(role)
     effort = settings.STRUCTURE_LLM_REASONING_EFFORT.strip() if role == "structure" else ""
@@ -98,6 +104,7 @@ def complete_json(
         tags=tags,
         metadata=metadata,
         run_name=run_name,
+        nostream=nostream,
     )
 
 
@@ -143,6 +150,7 @@ def _complete_json_langchain(
     tags: list[str] | None = None,
     metadata: dict[str, Any] | None = None,
     run_name: str | None = None,
+    nostream: bool = True,
 ) -> dict[str, Any]:
     model = get_chat_model(role)
     provider = provider_for(role)
@@ -154,6 +162,10 @@ def _complete_json_langchain(
         strict=True,
         include_raw=True,
     )
+    # Apply after with_structured_output so LangGraph honors the tag.
+    if nostream:
+        structured = structured.with_config({"tags": ["nostream"]})
+    invoke_tags = _with_nostream(tags) if nostream else list(tags or [])
     messages = [SystemMessage(content=system), HumanMessage(content=user)]
     limit = max(0, settings.STRUCTURE_LLM_RETRY_LIMIT)
     for attempt in range(limit + 1):
@@ -162,7 +174,7 @@ def _complete_json_langchain(
             result = structured.invoke(
                 messages,
                 config=_langsmith_config(
-                    tags=tags,
+                    tags=invoke_tags,
                     metadata=metadata,
                     run_name=run_name,
                     attempt=attempt,
@@ -215,6 +227,14 @@ def _split_structured_result(result: Any) -> tuple[Any, Any]:
     if hasattr(result, "parsed") and hasattr(result, "raw"):
         return result.parsed, result.raw
     return result, None
+
+
+def _with_nostream(tags: list[str] | None) -> list[str]:
+    """Ensure LangGraph ``messages`` mode omits this internal LLM call."""
+    tag_list = list(tags or [])
+    if "nostream" not in tag_list:
+        tag_list.append("nostream")
+    return tag_list
 
 
 def _langsmith_config(

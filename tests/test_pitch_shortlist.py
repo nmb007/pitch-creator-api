@@ -9,7 +9,7 @@ from src.auth import service as auth_service
 from src.pitches import graph as pitch_graph
 from src.pitches import service as pitch_service
 from src.pitches import tools as pitch_tools
-from src.pitches.models import Pitch, PitchMessage
+from src.pitches.models import Pitch
 
 
 class ScriptedModel:
@@ -118,7 +118,7 @@ def test_empty_shortlist_still_gets_a_reply(monkeypatch) -> None:  # noqa: ANN00
     assert model.calls == 2
 
 
-def test_browse_still_gets_a_reply(monkeypatch) -> None:  # noqa: ANN001
+def test_browse_ends_without_assistant_reply(monkeypatch) -> None:  # noqa: ANN001
     model = ScriptedModel("browse_studies", {"search_query": "React Native mobile"})
     graph = _compile(monkeypatch, model)
     monkeypatch.setattr(
@@ -135,35 +135,5 @@ def test_browse_still_gets_a_reply(monkeypatch) -> None:  # noqa: ANN001
     )
     interrupted, _snapshot = _invoke(graph, _pitch_id())
     assert not interrupted
-    assert model.calls == 2
-
-
-async def test_interrupted_turn_omits_assistant_message(monkeypatch) -> None:  # noqa: ANN001
-    pitch_id = UUID(_pitch_id())
-    with pitch_service.get_sync_session() as session:
-        session.add(PitchMessage(pitch_id=pitch_id, role="user", body="Pitch a travel app."))
-        session.add(
-            PitchMessage(
-                pitch_id=pitch_id,
-                role="assistant",
-                body='{"tool_calls": [{"name": "recommend_pitch_studies"}]}',
-            )
-        )
-        session.commit()
-
-    class RaisingGraph:
-        async def astream_events(self, *_args, **_kwargs):  # noqa: ANN002, ANN003
-            raise GraphInterrupt(())
-            yield {}
-
-    monkeypatch.setattr(pitch_service.runtime, "graph", RaisingGraph())
-    names = [
-        chunk.split("\n", maxsplit=1)[0].removeprefix("event: ")
-        async for chunk in pitch_service.stream_turn(
-            pitch_id=pitch_id,
-            turn_text="Pitch a travel app.",
-        )
-    ]
-    assert "assistant.message" not in names
-    assert "interrupted" in names
-    assert "done" in names
+    # Cards are the reply; the graph does not call the model again after browse.
+    assert model.calls == 1

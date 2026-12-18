@@ -13,6 +13,7 @@ class PitchResponse(BaseModel):
     updated_at: datetime
     has_matches: bool = False
     has_page: bool = False
+    opening_text: str | None = None
 
 
 class MatchResponse(BaseModel):
@@ -23,17 +24,7 @@ class MatchResponse(BaseModel):
     title: str
     study_id: UUID
     selected: bool
-
-
-class MessageResponse(BaseModel):
-    id: UUID
-    role: str
-    body: str
-    created_at: datetime
-
-
-class FollowUpMessage(BaseModel):
-    message: str = Field(min_length=1)
+    relevancy: str | None = None
 
 
 class SelectionRequest(BaseModel):

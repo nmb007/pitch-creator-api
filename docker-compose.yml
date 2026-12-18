@@ -9,6 +9,7 @@ services:
       - "5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init-aegra-db.sql:/docker-entrypoint-initdb.d/02-aegra.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d pitch"]
       interval: 5s
@@ -77,6 +78,35 @@ services:
       - ./evals:/app/evals
       - ./migrations:/app/migrations
       - ./alembic.ini:/app/alembic.ini
+      - ./storage:/app/storage
+      - model-cache:/root/.cache
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # Agent Protocol Server. Do not run product alembic here.
+  # watchfiles restarts serve when ./src changes (aegra serve has no --reload).
+  aegra:
+    build:
+      context: .
+      target: runtime
+    command: >
+      watchfiles --filter python
+      "aegra serve --host 0.0.0.0 --port 2026"
+      ./src
+    ports:
+      - "2026:2026"
+    env_file:
+      - .env
+    environment:
+      PYTHONUNBUFFERED: "1"
+      AUTH_TYPE: custom
+      FASTEMBED_CACHE_PATH: /root/.cache/fastembed
+    volumes:
+      - ./src:/app/src
+      - ./aegra.json:/app/aegra.json
       - ./storage:/app/storage
       - model-cache:/root/.cache
     depends_on:

@@ -17,7 +17,6 @@ from src.pitches.models import (
     Pitch,
     PitchInput,
     PitchMatch,
-    PitchMessage,
     PitchPage,
     PitchRevision,
 )
@@ -69,13 +68,9 @@ Do not invent clients, metrics, technologies, or outcomes.
 Do not list study titles in the pitch fields; the app lists studies separately.
 Keep the tone professional and concrete.
 
-Fill every field:
-- title: short page title
-- hook: 1–2 sentences linking the prospect brief to a concrete need
-- what_we_will_do: how Arbisoft would approach or solve that need
-- proof: 2–4 short bullets grounded in study outcomes, tech, or domain
-- why_arbisoft: brief capability close
-- next_step: one optional ask, or empty string"""
+This is a structured JSON draft only. Do not call tools. Do not emit tool names,
+tool arguments, search_query, or a {"name","arguments"} object. Fill every
+required key in the schema."""
 
 
 def view_url(pitch_id: UUID) -> str:
@@ -174,7 +169,6 @@ def append_page_revision(
     body: str,
     source: str,
     bump_updated_at: bool = True,
-    assistant_message: str | None = None,
 ) -> None:
     """Append a pitch_revisions row and a new pitch_pages row."""
     clean_title = title.strip()[:200] or "Pitch"
@@ -201,8 +195,6 @@ def append_page_revision(
                 prospect_logo_storage_key=logo_key,
             )
         )
-        if assistant_message:
-            session.add(PitchMessage(pitch_id=pitch_id, role="assistant", body=assistant_message))
         if bump_updated_at:
             pitch.updated_at = utcnow()
             session.add(pitch)
@@ -228,7 +220,6 @@ def write_generated_pitch(*, pitch_id: UUID, user_id: UUID) -> dict[str, str]:
         body=body,
         source="generate",
         bump_updated_at=True,
-        assistant_message=message,
     )
     return {"title": title, "url": url, "message": message}
 
@@ -269,7 +260,11 @@ def _draft_pitch(*, pitch_id: UUID, brief: str, studies: list[dict[str, str]]) -
         return {"title": "Pitch", "body": ""}
     if not settings.OPENAI_API_KEY:
         return {"title": "Pitch", "body": _fallback_body(studies)}
-    parts = [f"Prospect brief:\n{brief[:6000]}\n", "Selected case studies:"]
+    parts = [
+        "Write the pitch JSON fields from this material. Do not call tools.\n",
+        f"Prospect brief:\n{brief[:6000]}\n",
+        "Selected case studies:",
+    ]
     for index, study in enumerate(studies, start=1):
         block = (
             f"\n{index}. {study['title']} ({study['section']})\n"

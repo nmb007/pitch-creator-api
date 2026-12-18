@@ -31,14 +31,6 @@ class PitchInput(UUIDModel, TimestampModel, table=True):
     created_by: UUID = Field(foreign_key="users.id")
 
 
-class PitchMessage(UUIDModel, TimestampModel, table=True):
-    __tablename__ = "pitch_messages"
-
-    pitch_id: UUID = Field(foreign_key="pitches.id")
-    role: str = Field(max_length=16)
-    body: str
-
-
 class PitchMatch(UUIDModel, table=True):
     __tablename__ = "pitch_matches"
 
@@ -48,6 +40,7 @@ class PitchMatch(UUIDModel, table=True):
     rank: int
     reason: str
     source_quote: str
+    relevancy: str | None = Field(default=None, max_length=16)
     selected: bool = Field(default=False)
 
 

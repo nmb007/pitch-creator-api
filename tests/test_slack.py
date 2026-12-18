@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from uuid import uuid4
 
 import pytest
@@ -169,6 +170,85 @@ def test_shortlist_blocks_one_checkbox_per_study() -> None:
         if b.get("type") == "actions"
         for e in b.get("elements") or []
     )
+
+
+def test_reply_prefers_shortlist_over_older_browse_in_history() -> None:
+    """Recommend after browse must show Include checkboxes, not stale Browse results."""
+    user = auth_service.ensure_user(username="browse-then-rfp@example.com", password="x", name="B")
+    pitch_id, _study_ids = _seed_pitch_with_matches(user.id, study_count=2)
+    browse_payload = json.dumps(
+        {
+            "ok": True,
+            "mode": "browse",
+            "study_count": 1,
+            "studies": [
+                {
+                    "rank": 1,
+                    "title": "Old browse hit",
+                    "category": "Education",
+                    "why_matched": "Earlier browse.",
+                    "relevancy": "high",
+                }
+            ],
+        }
+    )
+    recommend_payload = json.dumps(
+        {
+            "ok": True,
+            "mode": "pitch",
+            "study_count": 2,
+            "studies": [{"rank": 1, "title": "RFP study", "relevancy": "high"}],
+        }
+    )
+    result = {
+        "values": {
+            "messages": [
+                {"type": "human", "content": "case studies in education"},
+                {"type": "ai", "content": "", "tool_calls": [{"name": "browse_studies"}]},
+                {"type": "tool", "name": "browse_studies", "content": browse_payload},
+                {"type": "human", "content": "need to build RFP for education client"},
+                {
+                    "type": "ai",
+                    "content": "",
+                    "tool_calls": [{"name": "recommend_pitch_studies"}],
+                },
+                {
+                    "type": "tool",
+                    "name": "recommend_pitch_studies",
+                    "content": recommend_payload,
+                },
+            ]
+        }
+    }
+    reply, needs_shortlist = slack_service._reply_from_result(result, pitch_id)
+    assert needs_shortlist is True
+    assert "Browse results" not in reply
+
+
+def test_browse_list_only_uses_latest_human_turn() -> None:
+    browse_payload = json.dumps(
+        {
+            "ok": True,
+            "mode": "browse",
+            "study_count": 1,
+            "studies": [
+                {
+                    "rank": 1,
+                    "title": "Stale browse",
+                    "category": "X",
+                    "why_matched": "old",
+                    "relevancy": "high",
+                }
+            ],
+        }
+    )
+    messages = [
+        {"type": "human", "content": "find education"},
+        {"type": "tool", "name": "browse_studies", "content": browse_payload},
+        {"type": "human", "content": "thanks"},
+        {"type": "ai", "content": "Happy to help."},
+    ]
+    assert slack_service._browse_list_text(messages) is None
 
 
 def test_checkbox_tick_updates_initial_options_without_selection() -> None:

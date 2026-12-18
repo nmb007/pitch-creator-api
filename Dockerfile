@@ -22,6 +22,7 @@ RUN uv sync --locked --no-install-project --no-dev
 COPY src ./src
 COPY migrations ./migrations
 COPY alembic.ini ./
+COPY aegra.json ./
 
 # --- production / default (api + worker) ---
 FROM base AS runtime

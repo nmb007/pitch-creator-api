@@ -9,8 +9,13 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     ENVIRONMENT: str
-    DATABASE_URL: str
+    # Product pitch database (SQLAlchemy / Alembic). Aegra uses DATABASE_URL.
+    PITCH_DATABASE_URL: str
     CELERY_BROKER_URL: str
+    # Aegra Redis (database 1). Celery keeps CELERY_BROKER_URL on database 0.
+    REDIS_URL: str = ""
+    # Product API / Slack call Aegra over the Compose network (or localhost).
+    AEGRA_URL: str = "http://localhost:2026"
     STORAGE_DIR: str
     # Pitch chat model id on the OpenAI-compatible host (LiteLLM).
     GROQ_MODEL: str
@@ -115,7 +120,7 @@ def slack_configured() -> bool:
 
 
 def checkpoint_conninfo() -> str:
-    conn = settings.DATABASE_URL.replace("postgresql+psycopg://", "postgresql://", 1)
+    conn = settings.PITCH_DATABASE_URL.replace("postgresql+psycopg://", "postgresql://", 1)
     if "sslmode=" not in conn:
         conn += ("&" if "?" in conn else "?") + "sslmode=disable"
     return conn
