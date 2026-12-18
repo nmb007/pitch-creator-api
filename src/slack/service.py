@@ -285,14 +285,33 @@ def _message_content(message: Any) -> tuple[str, str]:
     return text, str(name)
 
 
+def _message_role(message: Any) -> str:
+    if isinstance(message, dict):
+        return str(message.get("type") or message.get("role") or "")
+    return message.__class__.__name__
+
+
+def _is_human_message(message: Any) -> bool:
+    role = _message_role(message).lower()
+    return role in {"human", "humanmessage", "user"} or role.endswith("humanmessage")
+
+
+def _latest_turn_messages(messages: list[Any]) -> list[Any]:
+    """Messages after the last human turn (full history confuses Slack formatting)."""
+    if not messages:
+        return []
+    start = 0
+    for index, message in enumerate(messages):
+        if _is_human_message(message):
+            start = index
+    return messages[start:]
+
+
 def _browse_list_text(messages: list[Any]) -> str | None:
-    for message in reversed(messages or []):
+    # Only the latest human turn — older browse tool JSON must not override a later recommend.
+    for message in reversed(_latest_turn_messages(messages)):
         text, name = _message_content(message)
-        role = ""
-        if isinstance(message, dict):
-            role = str(message.get("type") or message.get("role") or "")
-        else:
-            role = message.__class__.__name__
+        role = _message_role(message)
         is_tool = "tool" in role.lower() or name == "browse_studies"
         if not is_tool and name != "browse_studies":
             continue
@@ -342,7 +361,7 @@ def _browse_list_text(messages: list[Any]) -> str | None:
 
 
 def _assistant_text(messages: list[Any]) -> str:
-    for message in reversed(messages or []):
+    for message in reversed(_latest_turn_messages(messages)):
         if isinstance(message, dict):
             role = str(message.get("type") or message.get("role") or "")
             if role in {"tool", "ToolMessage", "human", "HumanMessage", "user"}:
@@ -360,12 +379,13 @@ def _assistant_text(messages: list[Any]) -> str:
 def _reply_from_result(result: dict[str, Any], pitch_id: UUID) -> tuple[str, bool]:
     values = result.get("values") if isinstance(result.get("values"), dict) else result
     messages = list((values or {}).get("messages") or [])
+    # Saved recommend shortlist always wins over browse text formatting.
+    if awaiting_selection(pitch_id):
+        return _assistant_text(messages), True
     browse = _browse_list_text(messages)
     if browse:
         return browse, False
-    text = _assistant_text(messages)
-    needs_shortlist = awaiting_selection(pitch_id)
-    return text, needs_shortlist
+    return _assistant_text(messages), False
 
 
 async def run_opening_turn(*, pitch_id: UUID, user_id: UUID, email: str) -> tuple[str, bool]:
