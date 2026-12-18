@@ -444,6 +444,9 @@ def list_matches(pitch_id: UUID, user_id: UUID) -> list[dict]:
         return list_matches_public(pitch_id)
 
 
+_RELEVANCY_ORDER = {"high": 0, "medium": 1, "low": 2}
+
+
 def list_matches_public(pitch_id: UUID) -> list[dict]:
     with get_sync_session() as session:
         rows = session.exec(
@@ -452,7 +455,7 @@ def list_matches_public(pitch_id: UUID) -> list[dict]:
             .where(PitchMatch.pitch_id == pitch_id)
             .order_by(PitchMatch.rank)
         ).all()
-        return [
+        payload = [
             {
                 "rank": match.rank,
                 "reason": match.reason,
@@ -461,6 +464,14 @@ def list_matches_public(pitch_id: UUID) -> list[dict]:
                 "title": study.title,
                 "study_id": study.id,
                 "selected": match.selected,
+                "relevancy": match.relevancy,
             }
             for match, study in rows
         ]
+        payload.sort(
+            key=lambda row: (
+                _RELEVANCY_ORDER.get(str(row.get("relevancy") or ""), 99),
+                int(row.get("rank") or 0),
+            )
+        )
+        return payload

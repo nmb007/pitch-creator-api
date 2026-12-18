@@ -40,6 +40,7 @@ class PitchMatch(UUIDModel, table=True):
     rank: int
     reason: str
     source_quote: str
+    relevancy: str | None = Field(default=None, max_length=16)
     selected: bool = Field(default=False)
 
 

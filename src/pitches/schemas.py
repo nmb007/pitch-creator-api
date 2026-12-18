@@ -24,6 +24,7 @@ class MatchResponse(BaseModel):
     title: str
     study_id: UUID
     selected: bool
+    relevancy: str | None = None
 
 
 class SelectionRequest(BaseModel):

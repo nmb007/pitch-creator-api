@@ -116,6 +116,7 @@ brief (required): the user's message unchanged, including any real constraints.
 Do not shorten brief. Do not use brief as the search string. Retrieval uses
 search_query only; brief is for explaining why each study fits.
 
+Each study includes a grounded reason and a relevancy rating (high, medium, or low).
 The app shows the shortlist. Stop after this tool call."""
 
 
@@ -319,7 +320,7 @@ def _persist_matches(
         for rank, item in enumerate(shortlist, start=1):
             chunks = list(item["chunks"])
             quote = "\n\n".join(chunk["text"] for chunk in chunks).strip()
-            drafted, _relevancy = _draft_reason(query, item["title"], quote, str(pitch_id))
+            drafted, relevancy = _draft_reason(query, item["title"], quote, str(pitch_id))
             reason = ground_reason(drafted, quote) or _fallback(quote)
             session.add(
                 PitchMatch(
@@ -329,6 +330,7 @@ def _persist_matches(
                     rank=rank,
                     reason=reason,
                     source_quote=quote,
+                    relevancy=relevancy,
                     selected=False,
                 )
             )
@@ -339,9 +341,17 @@ def _persist_matches(
                     "category": item["category"],
                     "title": item["title"],
                     "chunks": chunks,
+                    "relevancy": relevancy,
+                    "why_matched": reason,
                 }
             )
         session.commit()
+        rows.sort(
+            key=lambda row: (
+                {"high": 0, "medium": 1, "low": 2}.get(str(row.get("relevancy") or ""), 99),
+                int(row.get("rank") or 0),
+            )
+        )
         return rows
 
 
