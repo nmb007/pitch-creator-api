@@ -37,6 +37,8 @@ Clients (separate apps, same product):
 
 One image from `Dockerfile`. Compose starts Postgres, Redis, the API on port 8000, the Celery worker, and Aegra on port 2026 (`watchfiles` + `aegra serve` locally so `./src` edits reload).
 
+OpenAPI docs: product API at http://localhost:8000/docs ; Aegra at http://localhost:2026/docs .
+
 ```bash
 docker compose up --build
 ```
